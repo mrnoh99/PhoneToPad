@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
+import SACD30nKit
 
-/// 리모컨 모드의 최상위 화면: [Now Playing] / [라이브러리] 두 탭.
+/// 리모컨 모드의 최상위 화면: [Now Playing] / [라이브러리] / [리모컨(SACD 30n)] 세 탭.
 struct RemoteRootView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
@@ -15,6 +16,11 @@ struct RemoteRootView: View {
             MusicLibraryView(app: app, net: net)
                 .tag(RemoteTab.library)
                 .tabItem { Label("라이브러리", systemImage: "music.note.list") }
+
+            // Marantz SACD 30n 리모컨 (github.com/mrnoh99/SACD30N, SACD30nKit)
+            SACD30nRemoteView()
+                .tag(RemoteTab.sacd)
+                .tabItem { Label("리모컨", systemImage: "av.remote") }
         }
     }
 }

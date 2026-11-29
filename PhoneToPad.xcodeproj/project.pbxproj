@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5AC0D30E00000000000000A1 /* SACD30nKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5AC0D30E00000000000000A2 /* SACD30nKit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		1D0000000000000000000004 /* PhoneToPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoneToPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +40,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5AC0D30E00000000000000A1 /* SACD30nKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -77,6 +82,9 @@
 				1D0000000000000000000005 /* AppleMusicRemote */,
 			);
 			name = PhoneToPad;
+			packageProductDependencies = (
+				5AC0D30E00000000000000A2 /* SACD30nKit */,
+			);
 			productName = PhoneToPad;
 			productReference = 1D0000000000000000000004 /* PhoneToPad.app */;
 			productType = "com.apple.product-type.application";
@@ -105,6 +113,9 @@
 				Base,
 			);
 			mainGroup = 1D0000000000000000000002;
+			packageReferences = (
+				5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */,
+			);
 			productRefGroup = 1D0000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -187,7 +198,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -215,7 +226,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -260,6 +271,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mrnoh99/SACD30N";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5AC0D30E00000000000000A2 /* SACD30nKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */;
+			productName = SACD30nKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 1D0000000000000000000001 /* Project object */;
 }

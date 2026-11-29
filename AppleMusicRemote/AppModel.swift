@@ -14,6 +14,8 @@ enum DeviceRole: String {
 enum RemoteTab: Hashable {
     case nowPlaying
     case library
+    /// Marantz SACD 30n 리모컨 (SACD30nKit)
+    case sacd
 }
 
 /// 재생·제어 대상 앱 (아이패드 플레이어 측)
