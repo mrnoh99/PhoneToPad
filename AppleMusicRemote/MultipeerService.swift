@@ -33,6 +33,9 @@ final class MultipeerService: NSObject, ObservableObject {
     private var session: MCSession!
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
+    /// 멈춘 뒤 정리를 기다리는 광고자·브라우저 (restartDiscovery 참고)
+    private var retiredDiscovery: [NSObject] = []
+    private var discoveryRestartPending = false
 
     private var myRole: DeviceRole = .unset
     private var myCode: String = ""
@@ -84,16 +87,7 @@ final class MultipeerService: NSObject, ObservableObject {
         pendingPeers.removeAll()
         setStatusOnMain("상대 기기 검색 중…", failed: false)
 
-        let info = ["token": pairToken, "role": role.rawValue]
-        advertiser = MCNearbyServiceAdvertiser(peer: myPeerID,
-                                               discoveryInfo: info,
-                                               serviceType: serviceType)
-        advertiser?.delegate = self
-        advertiser?.startAdvertisingPeer()
-
-        browser = MCNearbyServiceBrowser(peer: myPeerID, serviceType: serviceType)
-        browser?.delegate = self
-        browser?.startBrowsingForPeers()
+        makeDiscovery()
         updateConnectionStateOnMain()
         startInviteRetries()
     }
@@ -104,10 +98,7 @@ final class MultipeerService: NSObject, ObservableObject {
 
     private func stopOnMain() {
         stopInviteRetries()
-        advertiser?.stopAdvertisingPeer()
-        browser?.stopBrowsingForPeers()
-        advertiser = nil
-        browser = nil
+        retireDiscovery()
         session.disconnect()
         myRole = .unset
         discoveredMatches.removeAll()
@@ -248,12 +239,59 @@ final class MultipeerService: NSObject, ObservableObject {
         inviteRetryTimer = nil
     }
 
+    /// 검색을 다시 시작한다.
+    ///
+    /// 같은 MCNearbyServiceBrowser 를 stop 직후 바로 start 하거나, stop 한 객체를 곧바로 해제하면
+    /// CFNetwork 의 `_BrowserCancel` → `CFRunLoopSourceInvalidate` 에서
+    /// `_CFAssertMismatchedTypeID` 크래시(EXC_BREAKPOINT)가 난다.
+    /// 그래서 기존 객체는 정리될 때까지 붙잡아 두고, 잠시 뒤 새 객체로 시작한다.
     private func restartDiscovery() {
-        guard !isHandshaking else { return }
-        browser?.stopBrowsingForPeers()
-        advertiser?.stopAdvertisingPeer()
+        guard !isHandshaking, !discoveryRestartPending else { return }
+        retireDiscovery()
+        discoveryRestartPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.discoveryRestartPending = false
+            guard self.myRole != .unset, self.advertiser == nil, self.browser == nil else { return }
+            self.makeDiscovery()
+            self.updateConnectionStateOnMain()
+        }
+    }
+
+    /// 현재 역할·토큰으로 광고자와 브라우저를 새로 만들어 시작한다.
+    private func makeDiscovery() {
+        let info = ["token": pairToken, "role": myRole.rawValue]
+        advertiser = MCNearbyServiceAdvertiser(peer: myPeerID,
+                                               discoveryInfo: info,
+                                               serviceType: serviceType)
+        advertiser?.delegate = self
         advertiser?.startAdvertisingPeer()
+
+        browser = MCNearbyServiceBrowser(peer: myPeerID, serviceType: serviceType)
+        browser?.delegate = self
         browser?.startBrowsingForPeers()
+    }
+
+    /// 광고자·브라우저를 멈추고, 내부 정리가 끝나도록 몇 초 동안 붙잡아 둔 뒤 해제한다.
+    private func retireDiscovery() {
+        var retired: [NSObject] = []
+        if let advertiser {
+            advertiser.delegate = nil
+            advertiser.stopAdvertisingPeer()
+            retired.append(advertiser)
+        }
+        if let browser {
+            browser.delegate = nil
+            browser.stopBrowsingForPeers()
+            retired.append(browser)
+        }
+        advertiser = nil
+        browser = nil
+        guard !retired.isEmpty else { return }
+        retiredDiscovery.append(contentsOf: retired)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.retiredDiscovery.removeAll { old in retired.contains { $0 === old } }
+        }
     }
 
     private func updateConnectionStateOnMain() {
