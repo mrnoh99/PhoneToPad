@@ -18,7 +18,8 @@ struct RemoteRootView: View {
                 .tabItem { Label("라이브러리", systemImage: "music.note.list") }
 
             // Marantz SACD 30n 리모컨 (github.com/mrnoh99/SACD30N, SACD30nKit)
-            SACD30nRemoteView()
+            // 아이패드에서는 위쪽 줄과 아래 탭 줄 자리를 비워 리모컨을 더 낮게 맞춘다.
+            SACD30nRemoteView(wideInsets: EdgeInsets(top: 56, leading: 0, bottom: 64, trailing: 0))
                 .tag(RemoteTab.sacd)
                 .tabItem { Label("리모컨", systemImage: "av.remote") }
         }
