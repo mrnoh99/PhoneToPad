@@ -198,7 +198,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -226,7 +226,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -278,7 +278,7 @@
 			repositoryURL = "https://github.com/mrnoh99/SACD30N";
 			requirement = {
 				kind = revision;
-				revision = a8b137a95bc2c40094450d43bcdf7bf66b36a40d;
+				revision = e9a08156ae997d3629c95dc5aa863c9973368bd9;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
