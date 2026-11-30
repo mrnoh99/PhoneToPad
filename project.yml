@@ -10,7 +10,7 @@ packages:
   # Marantz SACD 30n 리모컨 (리모컨 탭)
   SACD30nKit:
     url: https://github.com/mrnoh99/SACD30N
-    revision: e9a08156ae997d3629c95dc5aa863c9973368bd9   # SACD30N 의 리모컨을 바꿀 때마다 이 값을 갱신한다
+    revision: f849adf81727e46802871b126bf3a8054bfa50f2   # SACD30N 의 리모컨을 바꿀 때마다 이 값을 갱신한다
 targets:
   PhoneToPad:
     type: application
@@ -25,7 +25,7 @@ targets:
         INFOPLIST_FILE: AppleMusicRemote/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "18"
+        CURRENT_PROJECT_VERSION: "19"
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"   # 1=아이폰, 2=아이패드 (유니버설)
         SUPPORTS_MACCATALYST: YES        # Mac 플레이어(Tahoe) — osascript 곡 정보 조회
