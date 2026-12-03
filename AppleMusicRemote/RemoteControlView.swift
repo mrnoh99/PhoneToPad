@@ -1,211 +1,312 @@
 import SwiftUI
 import UIKit
 
-/// 리모컨 모드(아이폰). 곡 정보를 표시하고, 버튼/슬라이더로 명령을 전송한다.
-/// 화면 높이에 맞춰 요소 크기를 조절해 iPhone 12 mini 같은 작은 화면에서도 스크롤 없이 들어가게 한다.
+/// 리모컨 모드(아이폰) — Apple Music 재생 화면과 동일한 UX.
+/// AirPlay 가 아니라 연결된 아이패드의 Music 앱으로 재생한다(USB DAC → SACD 30n 출력).
 struct RemoteControlView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
 
-    @Environment(\.openURL) private var openURL
     @State private var volume: Float = 0.5
     @State private var draggingVolume = false
     /// 탭 직후 재생/일시정지 아이콘을 바로 바꾸기 위한 낙관적 상태
     @State private var playOverride: Bool?
     @State private var showLyrics = false
+    @State private var showDetail = false
 
     private var isPlaying: Bool { playOverride ?? app.nowPlaying?.isPlaying ?? false }
     private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) == 1 }
     private var repeatMode: Int { app.nowPlaying?.repeatMode ?? 0 }
+    private var hasTrack: Bool {
+        guard let np = app.nowPlaying else { return false }
+        return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
+    }
 
     private var statusColor: Color {
         if net.isConnected { return .green }
         if net.statusDetail.contains("연결 중") || net.statusDetail.contains("발견")
-            || net.statusDetail.contains("검색") || net.statusDetail.contains("다시") {
-            return .orange
-        }
+            || net.statusDetail.contains("검색") || net.statusDetail.contains("다시") { return .orange }
         return .red
     }
 
     var body: some View {
-        GeometryReader { geo in
-            // 작은 화면(예: 12 mini, 가용 높이 ~730) 감지 후 크기 축소
-            let compact = geo.size.height < 740
-            let artSize = max(150, min(geo.size.width - 64, geo.size.height * (compact ? 0.32 : 0.40)))
-            // Apple Music Now Playing 화면과 유사한 컨트롤 크기
-            let playD: CGFloat = compact ? 64 : 72
-            let sideD: CGFloat = compact ? 52 : 58
-            let playIcon: CGFloat = compact ? 42 : 48
-            let sideIcon: CGFloat = compact ? 28 : 32
+        ZStack {
+            // 앨범아트 색 기반 배경 그라데이션 (Apple Music 느낌)
+            LinearGradient(colors: [app.accent.opacity(0.55), app.accent.opacity(0.12), .black],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.6), value: app.accent)
 
-            ScrollView {
-            VStack(spacing: compact ? 8 : 18) {
-                // 상태 줄
-                VStack(spacing: 4) {
-                    HStack {
-                        Circle()
-                            .fill(statusColor)
-                            .frame(width: 10, height: 10)
-                        Text(net.isConnected ? "연결됨" : "연결 대기 중…")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if !net.isConnected {
-                            Button {
-                                net.rescan()
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .font(.footnote)
-                        }
-                        Button("역할 변경") { app.resetRole() }
-                            .font(.footnote)
-                    }
-                    // 진단: 지금 어느 단계에서 막혀 있는지 보여준다.
-                    if !net.isConnected {
-                        HStack(spacing: 6) {
-                            Text(net.statusDetail)
-                                .font(.caption2)
-                                .foregroundStyle(net.startFailed ? .red : .secondary)
-                                .multilineTextAlignment(.leading)
-                            if net.startFailed,
-                               let url = URL(string: UIApplication.openSettingsURLString) {
-                                Button("설정 열기") { openURL(url) }
-                                    .font(.caption2)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
+            GeometryReader { geo in
+                let compact = geo.size.height < 740
+                let artFull = max(150, min(geo.size.width - 56, geo.size.height * (compact ? 0.40 : 0.48)))
+                let playIcon: CGFloat = compact ? 46 : 54
+                let sideIcon: CGFloat = compact ? 30 : 34
+
+                VStack(spacing: compact ? 12 : 20) {
+                    if !net.isConnected { disconnectedBanner }
+
+                    Spacer(minLength: 0)
+
+                    artwork(size: artFull)
+
+                    titleRow
+
+                    ProgressBar(app: app, accent: .white)
+                        .opacity(app.playback != nil ? 1 : 0)
+
+                    transport(playIcon: playIcon, sideIcon: sideIcon)
+
+                    volumeRow
+
+                    bottomRow
+
+                    Spacer(minLength: 0)
                 }
-
-                Spacer(minLength: 4)
-
-                if let np = app.nowPlaying,
-                   !np.title.isEmpty, np.title != "재생 중인 곡 없음" {
-                    VStack(spacing: compact ? 8 : 12) {
-                        NowPlayingCard(np: np, artSize: artSize)
-                            // 라이브러리에서 고른 곡이 준비되는 동안 이전 곡을 흐리게 + 준비 중 표시
-                            .opacity(app.awaitingPlayback ? 0.35 : 1)
-                            .overlay(alignment: .top) {
-                                if app.awaitingPlayback {
-                                    VStack(spacing: 8) {
-                                        ProgressView()
-                                        Text("재생 준비 중…").font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                    .frame(height: artSize)
-                                }
-                            }
-                            .animation(.easeInOut(duration: 0.2), value: app.awaitingPlayback)
-                            // 앨범아트 뒤로 포인트 컬러 글로우
-                            .background(
-                                Circle()
-                                    .fill(app.accent)
-                                    .frame(width: artSize * 1.15, height: artSize * 1.15)
-                                    .blur(radius: 70)
-                                    .opacity(0.35)
-                            )
-                        // 사이공간: 카탈로그 상세(+가사) 또는 시스템 메타데이터
-                        if np.catalog != nil || np.lyrics?.isEmpty == false {
-                            CatalogInfoView(info: np.catalog, lyrics: np.lyrics, maxWidth: artSize)
-                        } else {
-                            TrackMetaView(np: np, maxWidth: artSize)
-                        }
-                        // 진행바 + 경과/남은 시간 (위치 정보가 도착한 뒤에만 표시)
-                        if app.playback != nil {
-                            ProgressBar(app: app, accent: app.accent)
-                                .frame(maxWidth: artSize)
-                        }
-                    }
-                } else {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                        Text(net.isConnected ? "곡 정보를 받는 중…" : "아이패드(Music/Classical) 연결을 기다리는 중")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(height: artSize)
-                }
-
-                Spacer(minLength: 4)
-
-                // 재생/볼륨 컨트롤만 연결 전에는 비활성화(상태줄·역할 변경 버튼은 항상 사용 가능)
-                Group {
-                    // 셔플 | 이전·재생·다음 | 반복  (양 끝에 토글, 가운데 트랜스포트)
-                    HStack {
-                        Button { app.sendCommand(.toggleShuffle) } label: {
-                            Image(systemName: "shuffle")
-                                .font(.system(size: compact ? 16 : 18, weight: .semibold))
-                                .foregroundStyle(shuffleOn ? app.accent : .secondary)
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer(minLength: 0)
-
-                        HStack(spacing: compact ? 28 : 36) {
-                            ControlButton(system: "backward.fill", diameter: sideD, iconSize: sideIcon) {
-                                app.sendCommand(.prev)
-                            }
-                            ControlButton(system: isPlaying ? "pause.fill" : "play.fill",
-                                          diameter: playD, iconSize: playIcon) {
-                                playOverride = !isPlaying
-                                app.sendCommand(.playPause)
-                            }
-                            ControlButton(system: "forward.fill", diameter: sideD, iconSize: sideIcon) {
-                                app.sendCommand(.next)
-                            }
-                        }
-                        .foregroundStyle(app.accent)
-
-                        Spacer(minLength: 0)
-
-                        Button { app.sendCommand(.toggleRepeat) } label: {
-                            Image(systemName: repeatMode == 1 ? "repeat.1" : "repeat")
-                                .font(.system(size: compact ? 16 : 18, weight: .semibold))
-                                .foregroundStyle(repeatMode == 0 ? .secondary : app.accent)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // 볼륨 슬라이더 — 손잡이는 정원(Circle), 색은 버튼과 동일한 포인트 컬러
-                    HStack(spacing: 12) {
-                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                        AccentSlider(value: $volume, accent: app.accent) { editing in
-                            draggingVolume = editing
-                            if !editing { app.sendVolume(volume) }
-                        }
-                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!net.isConnected)
-                .opacity(net.isConnected ? 1 : 0.4)
-
-                // 가사 (곡 내장 가사 또는 LRCLIB) — 있을 때만 누를 수 있다
-                LyricsButtonRow(app: app) { showLyrics = true }
-
-                Text(AppInfo.credit)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                .padding(.horizontal, compact ? 22 : 28)
+                .padding(.top, compact ? 10 : 18)
+                .padding(.bottom, compact ? 6 : 12)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, compact ? 16 : 20)
-            .padding(.vertical, compact ? 8 : 14)
-            // 큰 화면(아이패드)에서는 컨트롤이 과하게 퍼지지 않도록 가운데 적정 폭으로 모은다.
-            .frame(maxWidth: 480)
-            // 내용이 화면보다 작으면 꽉 채워 중앙 정렬, 크면(큰 글씨 등) 스크롤되도록 minHeight 사용
-            .frame(maxWidth: .infinity, minHeight: geo.size.height)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
-        // 플레이어가 보내온 볼륨으로 슬라이더 동기화(드래그 중이 아닐 때만)
+        .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .onChange(of: app.nowPlaying?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }
-        // 아이패드에서 실제 재생 상태가 오면 낙관적 아이콘을 실제 값으로 맞춘다.
-        .onChange(of: app.nowPlaying?.isPlaying) { _, _ in
-            playOverride = nil
+        .onChange(of: app.nowPlaying?.isPlaying) { _, _ in playOverride = nil }
+    }
+
+    // MARK: - 앨범아트 (재생 중이면 크게+그림자, 일시정지면 축소 — Apple Music breathing)
+
+    private func artwork(size: CGFloat) -> some View {
+        let scale: CGFloat = isPlaying ? 1 : 0.82
+        return AlbumArtView(data: hasTrack ? app.nowPlaying?.artworkJPEG : nil)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .scaleEffect(scale)
+            .shadow(color: .black.opacity(isPlaying ? 0.45 : 0.0),
+                    radius: isPlaying ? 22 : 0, y: 12)
+            .overlay {
+                if app.awaitingPlayback {
+                    ProgressView().tint(.white).scaleEffect(1.2)
+                }
+            }
+            .opacity(app.awaitingPlayback ? 0.6 : 1)
+            .animation(.spring(response: 0.42, dampingFraction: 0.72), value: isPlaying)
+            .animation(.easeInOut(duration: 0.2), value: app.awaitingPlayback)
+    }
+
+    // MARK: - 제목/아티스트 + ⋯
+
+    private var titleRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.nowPlaying?.title ?? "재생 중인 곡 없음")
+                    .font(.title3.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let artist = app.nowPlaying?.artist, !artist.isEmpty {
+                    Text(artist)
+                        .font(.title3)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button { app.sendCommand(.toggleShuffle) } label: {
+                    Label(shuffleOn ? "셔플 끄기" : "셔플 켜기", systemImage: "shuffle")
+                }
+                Button { app.sendCommand(.toggleRepeat) } label: {
+                    Label(repeatLabel, systemImage: repeatMode == 1 ? "repeat.1" : "repeat")
+                }
+                Divider()
+                Button { showDetail = true } label: { Label("상세 정보", systemImage: "info.circle") }
+                Button { showLyrics = true } label: { Label("가사", systemImage: "quote.bubble") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.white.opacity(0.18)))
+            }
+            .disabled(!net.isConnected)
         }
+    }
+
+    private var repeatLabel: String {
+        switch repeatMode {
+        case 1: return "반복: 한 곡"
+        case 2: return "반복: 전체"
+        default: return "반복 켜기"
+        }
+    }
+
+    // MARK: - 트랜스포트
+
+    private func transport(playIcon: CGFloat, sideIcon: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            transportButton("backward.fill", size: sideIcon) { app.sendCommand(.prev) }
+            Spacer(minLength: 0)
+            transportButton(isPlaying ? "pause.fill" : "play.fill", size: playIcon) {
+                playOverride = !isPlaying
+                app.sendCommand(.playPause)
+            }
+            Spacer(minLength: 0)
+            transportButton("forward.fill", size: sideIcon) { app.sendCommand(.next) }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 28)
+        .disabled(!net.isConnected)
+        .opacity(net.isConnected ? 1 : 0.4)
+    }
+
+    private func transportButton(_ system: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: system).font(.system(size: size, weight: .regular))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 볼륨
+
+    private var volumeRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
+            AccentSlider(value: $volume, accent: .white) { editing in
+                draggingVolume = editing
+                if !editing { app.sendVolume(volume) }
+            }
+            Image(systemName: "speaker.wave.3.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
+        }
+        .disabled(!net.isConnected)
+        .opacity(net.isConnected ? 1 : 0.4)
+    }
+
+    // MARK: - 하단: 가사 / 출력(아이패드) / 대기열
+
+    private var bottomRow: some View {
+        HStack {
+            Spacer()
+            Button { showLyrics = true } label: {
+                Image(systemName: "quote.bubble").font(.system(size: 20))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.85))
+
+            Spacer()
+            outputButton
+            Spacer()
+
+            Button { app.remoteTab = .library } label: {
+                Image(systemName: "list.bullet").font(.system(size: 20))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.85))
+            Spacer()
+        }
+        .padding(.top, 2)
+    }
+
+    /// 출력 경로 — AirPlay 가 아니라 "아이패드 Music → USB DAC(SACD 30n)" 임을 나타낸다.
+    private var outputButton: some View {
+        Menu {
+            Text(net.isConnected
+                 ? "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)"
+                 : "아이패드(플레이어) 연결 안 됨")
+            if net.isConnected, !net.connectedPeerNames.isEmpty {
+                Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
+            }
+            Divider()
+            Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
+            Button(role: .destructive) { app.resetRole() } label: { Label("역할 변경", systemImage: "arrow.left.arrow.right") }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: net.isConnected ? "hifispeaker.2.fill" : "hifispeaker")
+                    .font(.system(size: 20))
+                Text(net.isConnected ? "iPad" : "연결")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(net.isConnected ? app.accent : .white.opacity(0.55))
+        }
+    }
+
+    // MARK: - 미연결 배너
+
+    private var disconnectedBanner: some View {
+        HStack(spacing: 8) {
+            Circle().fill(statusColor).frame(width: 8, height: 8)
+            Text(net.statusDetail)
+                .font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            Spacer(minLength: 0)
+            if net.startFailed, let url = URL(string: UIApplication.openSettingsURLString) {
+                Link("설정", destination: url).font(.caption)
+            }
+            Button { net.rescan() } label: { Image(systemName: "arrow.clockwise") }.font(.caption)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.1), in: Capsule())
+    }
+}
+
+/// 앨범아트 — 데이터가 바뀔 때만 1회 디코드.
+private struct AlbumArtView: View {
+    let data: Data?
+    @State private var img: UIImage?
+
+    var body: some View {
+        Group {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.white.opacity(0.08)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 44, weight: .thin))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+        }
+        .task(id: data) {
+            let d = data
+            img = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
+        }
+    }
+}
+
+/// 상세 정보 시트 (⋯ 메뉴에서 열림)
+private struct DetailSheet: View {
+    @ObservedObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let np = app.nowPlaying {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(np.title).font(.title3.bold())
+                        if !np.artist.isEmpty { Text(np.artist).foregroundStyle(.secondary) }
+                        Divider()
+                        TrackMetaView(np: np, maxWidth: .infinity)
+                        if np.catalog != nil || np.lyrics?.isEmpty == false {
+                            CatalogInfoView(info: np.catalog, lyrics: np.lyrics, maxWidth: .infinity)
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text("재생 중인 곡이 없습니다.").foregroundStyle(.secondary).padding(40)
+                }
+            }
+            .navigationTitle("상세 정보")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -445,7 +546,7 @@ struct ProgressBar: View {
                     Text("-" + timeString(max(0, dur - elapsed)))
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.6))
             }
         }
         .frame(height: 40)
