@@ -264,6 +264,10 @@ struct PlayerView: View {
     private var outputButton: some View {
         Menu {
             Text("출력: 이 아이패드 Music → USB DAC (Marantz SACD 30n)")
+            if let out = app.nowPlaying?.output, !out.summary.isEmpty {
+                Text("실제 출력: \(out.summary)" + (out.isUSB ? "" : " (USB DAC 아님)"))
+                Text("※ 샘플레이트는 오디오 세션 기준 참고값입니다.")
+            }
             if net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("리모컨 연결: \(net.connectedPeerNames.joined(separator: ", "))")
             } else {
@@ -275,7 +279,7 @@ struct PlayerView: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "hifispeaker.2.fill").font(.system(size: 20))
-                Text("SACD 30n").font(.system(size: 9, weight: .semibold))
+                Text(app.nowPlaying?.output?.rateText ?? "SACD 30n").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(app.themeAccent)
         }

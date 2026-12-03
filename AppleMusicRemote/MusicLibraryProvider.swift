@@ -22,6 +22,9 @@ final class MusicLibraryProvider {
 
     /// 리모컨에서 마지막으로 재생한 플레이리스트(현재 플레이리스트 찾기에 우선 사용)
     private var lastPlayedPlaylistID: UInt64?
+    /// 이 앱이 시작/조작한 재생 대기열(시스템 큐는 읽을 수 없어 앱이 직접 기록). 변경 시 onQueueChanged.
+    private(set) var managedQueue: [QueueEntry] = [] { didSet { if oldValue != managedQueue { onQueueChanged?() } } }
+    var onQueueChanged: (() -> Void)?
     /// 카탈로그 앨범 ID → 수록곡 store ID (재생용 캐시)
     private var catalogAlbumTracks: [String: [String]] = [:]
 
@@ -134,24 +137,13 @@ final class MusicLibraryProvider {
         return all.map { pl in
             let isFolder = Self.isFolder(pl)
             let parent = (pl.value(forProperty: "parentPersistentID") as? NSNumber)?.uint64Value ?? 0
-            let art: Data?
-            if isFolder {
-                // 폴더: 안에 든 플레이리스트들의 대표 아트로 2×2 모자이크
-                let kids = all.filter {
-                    !Self.isFolder($0) &&
-                    (($0.value(forProperty: "parentPersistentID") as? NSNumber)?.uint64Value ?? 0) == pl.persistentID
-                }
-                art = Self.mosaic(kids.prefix(4).map { $0.representativeItem })
-            } else {
-                art = Self.thumb(pl.representativeItem)
-            }
             return LibraryItem(id: String(pl.persistentID),
                                title: pl.name ?? (isFolder ? "이름 없는 폴더" : "이름 없는 플레이리스트"),
                                subtitle: isFolder ? nil : "\(pl.count)곡",
                                count: pl.count,
                                isFolder: isFolder ? true : nil,
                                parentID: parent != 0 ? String(parent) : nil,
-                               artworkJPEG: art)
+                               artworkJPEG: nil)   // 썸네일은 화면에 보일 때 requestThumbs 로 지연 전송
         }
     }
 
@@ -168,6 +160,27 @@ final class MusicLibraryProvider {
         guard let art = item?.artwork,
               let img = art.image(at: CGSize(width: 72, height: 72)) else { return nil }
         return img.jpegData(compressionQuality: 0.55)
+    }
+
+    /// 지연 요청된 썸네일 생성 (플레이리스트/폴더/곡 ID). 백그라운드에서 호출.
+    func thumbs(for ids: [String]) -> [ThumbEntry] {
+        let lists = allPlaylists()
+        return ids.map { id in
+            guard let pid = UInt64(id) else { return ThumbEntry(id: id, jpeg: nil) }
+            if let pl = lists.first(where: { $0.persistentID == pid }) {
+                if Self.isFolder(pl) {
+                    let kids = lists.filter {
+                        !Self.isFolder($0) &&
+                        (($0.value(forProperty: "parentPersistentID") as? NSNumber)?.uint64Value ?? 0) == pl.persistentID
+                    }
+                    return ThumbEntry(id: id, jpeg: Self.mosaic(kids.prefix(4).map { $0.representativeItem }))
+                }
+                return ThumbEntry(id: id, jpeg: Self.thumb(pl.representativeItem))
+            }
+            let q = MPMediaQuery.songs()
+            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+            return ThumbEntry(id: id, jpeg: Self.thumb(q.items?.first))
+        }
     }
 
     /// 폴더용 2×2 모자이크 썸네일
@@ -202,7 +215,7 @@ final class MusicLibraryProvider {
                            subtitle: sub.isEmpty ? nil : sub,
                            duration: item.playbackDuration > 0 ? item.playbackDuration : nil,
                            number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
-                           artworkJPEG: inAlbum ? nil : Self.thumb(item),
+                           artworkJPEG: nil,   // 지연 로딩
                            albumID: albumPID != 0 ? String(albumPID) : nil,
                            albumTitle: item.albumTitle)
     }
@@ -492,6 +505,7 @@ final class MusicLibraryProvider {
         if let storeIDs = request.storeIDs, !storeIDs.isEmpty {
             if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
             lastPlayedPlaylistID = nil
+            managedQueue = []
             let target = request.itemID.map { id in
                 id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : id
             }
@@ -533,6 +547,7 @@ final class MusicLibraryProvider {
                 return true
             }
             lastPlayedPlaylistID = nil
+            managedQueue = []
             let target = request.itemID.flatMap { id -> String? in
                 id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : nil
             }
@@ -558,6 +573,7 @@ final class MusicLibraryProvider {
         lastPlayedPlaylistID = request.category == .playlists ? UInt64(cid) : nil
 
         let start = request.itemID.flatMap { id in items.first { String($0.persistentID) == id } }
+        managedQueue = items.map { QueueEntry(id: String($0.persistentID), title: $0.title ?? "알 수 없는 곡", artist: $0.artist) }
         let descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: items))
         if let start { descriptor.startItem = start }
         player.setQueue(with: descriptor)
@@ -573,9 +589,10 @@ final class MusicLibraryProvider {
     }
 
     /// 현재 재생 큐에 한 곡을 추가한다. next == true 면 다음 곡(맨 앞), false 면 맨 뒤.
-    func enqueue(itemID: String, next: Bool) -> Bool {
+    func enqueue(itemID: String, next: Bool, title: String? = nil, artist: String? = nil) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
         let descriptor: MPMusicPlayerQueueDescriptor
+        var entry = QueueEntry(id: itemID, title: title ?? "곡", artist: artist)
         if itemID.hasPrefix(Self.storePrefix) {
             // 스트리밍(카탈로그) 곡
             descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [String(itemID.dropFirst(Self.storePrefix.count))])
@@ -584,6 +601,7 @@ final class MusicLibraryProvider {
             let q = MPMediaQuery.songs()
             q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
             guard let item = q.items?.first else { return false }
+            entry = QueueEntry(id: itemID, title: item.title ?? entry.title, artist: item.artist ?? artist)
             descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [item]))
         } else {
             // 접두사 없는 store ID 로 간주
@@ -594,7 +612,23 @@ final class MusicLibraryProvider {
         } else {
             player.append(descriptor)
         }
+        recordEnqueue(entry, next: next)
         return true
+    }
+
+    /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.
+    private func recordEnqueue(_ entry: QueueEntry, next: Bool) {
+        var q = managedQueue
+        let cur = player.nowPlayingItem
+        let curID = cur.map { String($0.persistentID) }
+        var idx = q.firstIndex { $0.id == curID }
+        if idx == nil, let cur, q.isEmpty {
+            // 앱이 큐를 모르는 상태(예: 다른 곳에서 재생 시작): 현재 곡만 기준으로 시작
+            q = [QueueEntry(id: String(cur.persistentID), title: cur.title ?? "현재 곡", artist: cur.artist)]
+            idx = 0
+        }
+        if next, let idx { q.insert(entry, at: idx + 1) } else { q.append(entry) }
+        managedQueue = q
     }
 
     /// 곡을 사용자 플레이리스트에 추가한다.

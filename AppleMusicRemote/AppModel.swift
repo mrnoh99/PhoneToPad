@@ -3,6 +3,7 @@ import Combine
 import UIKit
 import CoreImage
 import MediaPlayer
+import AVFoundation
 
 enum DeviceRole: String {
     case unset      // 아직 역할 미선택
@@ -97,6 +98,10 @@ final class AppModel: ObservableObject {
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
     private var enqueueToastToken: UUID?
+    /// 리모컨: 목록 썸네일 지연 로딩
+    let thumbs = ThumbStore()
+    /// 리모컨: 플레이어가 알려 준, 이 앱이 관리하는 재생 대기열
+    @Published var appQueue: [QueueEntry] = []
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
     @Published var pendingAlbumNav: LibraryCollectionRef?
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
@@ -195,6 +200,7 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 guard let self, self.multipeer.isConnected else { return }
                 self.sendCommand(.syncNowPlaying)
+                self.thumbs.resendMissing()   // 끊긴 동안 못 받은 썸네일 재요청
             }
         case .unset:
             break
@@ -222,6 +228,21 @@ final class AppModel: ObservableObject {
         multipeer.onCommand = { [weak self] cmd in
             self?.handle(cmd)
         }
+        // 플레이어: 앱이 관리하는 대기열이 바뀌면 리모컨에 전송
+        library.onQueueChanged = { [weak self] in self?.sendQueue() }
+        // 플레이어: DAC 연결/해제 등 출력 경로가 바뀌면 곡 정보(출력 표시) 갱신
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.role == .player else { return }
+            self.sendEnrichedNowPlaying()
+        }
+        // 리모컨: 명령 결과(ack) / 썸네일 / 대기열 수신
+        thumbs.send = { [weak self] ids in
+            self?.multipeer.send(Packet(command: CommandMessage(command: .requestThumbs, thumbIDs: ids)))
+        }
+        multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
+        multipeer.onQueue = { [weak self] q in self?.appQueue = q.entries }
+        multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         // 플레이어 곡정보 수신 → 리모컨 표시 + 포인트 컬러 갱신
         multipeer.onNowPlaying = { [weak self] np in
             DispatchQueue.main.async {
@@ -419,19 +440,39 @@ final class AppModel: ObservableObject {
         if showNowPlaying { withAnimation { self.showNowPlaying = true } }
     }
 
-    /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤).
-    func enqueue(itemID: String, title: String?, next: Bool) {
-        let req = EnqueueRequest(itemID: itemID, title: title)
+    /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
+    func enqueue(itemID: String, title: String?, artist: String? = nil, next: Bool) {
+        let req = EnqueueRequest(itemID: itemID, title: title, artist: artist)
         multipeer.send(Packet(command: CommandMessage(command: next ? .enqueueNext : .enqueueLater,
                                                       enqueue: req)))
-        showToast(next ? "다음에 재생: \(title ?? "")" : "맨 뒤에 추가: \(title ?? "")")
     }
 
-    /// 리모컨: 곡을 플레이리스트에 추가.
+    /// 리모컨: 곡을 플레이리스트에 추가. 결과 토스트는 ack 로.
     func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?) {
-        let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID)
+        let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID,
+                                       songTitle: songTitle, playlistTitle: playlistTitle)
         multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
-        showToast("\(playlistTitle ?? "플레이리스트")에 추가: \(songTitle ?? "")")
+    }
+
+    /// 플레이어의 명령 처리 결과 → 토스트(실패는 사유와 함께)
+    private func handleAck(_ ack: AckMessage) {
+        let name = ack.title ?? ""
+        guard ack.ok else {
+            showToast("⚠️ 실패" + (ack.message.map { ": \($0)" } ?? ""))
+            return
+        }
+        switch ack.command {
+        case .enqueueNext:   showToast("다음에 재생: \(name)")
+        case .enqueueLater:  showToast("맨 뒤에 추가: \(name)")
+        case .addToPlaylist: showToast("플레이리스트에 추가: \(name)")
+        default: break
+        }
+    }
+
+    /// 플레이어: 앱이 관리하는 대기열을 리모컨에 전송
+    private func sendQueue() {
+        guard role == .player else { return }
+        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue)))
     }
 
     /// 짧은 확인 토스트 표시
@@ -480,6 +521,7 @@ final class AppModel: ObservableObject {
             if let v = cmd.volume { volume.setVolume(v) }
         case .syncNowPlaying:
             music.invalidateAndRefresh()
+            sendQueue()
         case .toggleRepeat:
             sp.repeatMode = Self.nextRepeat(sp.repeatMode)
             sendEnrichedNowPlaying()
@@ -501,13 +543,31 @@ final class AppModel: ObservableObject {
             // 곡 정보는 재생 준비가 끝난 뒤(onPlaybackStarted) 보낸다.
             // 여기서 바로 보내면 바뀌기 전 곡이 다시 전송돼 리모컨에 이전 곡이 잠깐 보인다.
             library.play(req)
-        case .enqueueNext:
-            if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: true) }
-        case .enqueueLater:
-            if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: false) }
+        case .enqueueNext, .enqueueLater:
+            guard let e = cmd.enqueue else { return }
+            let ok = library.enqueue(itemID: e.itemID, next: cmd.command == .enqueueNext,
+                                     title: e.title, artist: e.artist)
+            multipeer.send(Packet(ack: AckMessage(command: cmd.command, ok: ok,
+                                                  message: ok ? nil : "아이패드에서 곡을 찾지 못했거나 권한이 없습니다.",
+                                                  title: e.title)))
+        case .requestThumbs:
+            guard let ids = cmd.thumbIDs, !ids.isEmpty else { return }
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                let entries = self.library.thumbs(for: ids)
+                DispatchQueue.main.async { self.multipeer.send(Packet(thumbs: entries)) }
+            }
+        case .requestQueue:
+            sendQueue()
         case .addToPlaylist:
             if let a = cmd.addToPlaylist {
-                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID) { _ in }
+                let label = [a.songTitle, a.playlistTitle].compactMap { $0 }.joined(separator: " → ")
+                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID) { [weak self] ok in
+                    self?.multipeer.send(Packet(ack: AckMessage(
+                        command: .addToPlaylist, ok: ok,
+                        message: ok ? nil : "플레이리스트(스마트/구독 목록 등)에는 추가할 수 없을 수 있습니다.",
+                        title: label.isEmpty ? nil : label)))
+                }
             }
         }
     }
@@ -570,6 +630,7 @@ final class AppModel: ObservableObject {
                 if !item.playbackStoreID.isEmpty, item.playbackStoreID != "0" { r.storeID = item.playbackStoreID }
             }
         }
+        r.output = Self.currentOutput()
         r.repeatMode = Self.repeatCode(sp.repeatMode)
         r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
         r.sourceApp = musicSource.rawValue   // 리모컨 외형 테마 전환용(Music/Classical)
@@ -582,6 +643,18 @@ final class AppModel: ObservableObject {
         }
         if let cached = artworkByTrack.value(for: key) { r.artworkJPEG = cached }
         return r
+    }
+
+    /// 아이패드의 현재 오디오 출력 경로 + 샘플레이트.
+    /// 주의: Music 앱은 별도 프로세스라, 여기서 읽는 sampleRate 는 이 앱 오디오 세션 기준의 하드웨어 값이다.
+    /// DAC 가 실제로 받는 곡별 포맷(예: 96kHz 하이레스)과 다를 수 있어 '참고값'으로 표시한다.
+    private static func currentOutput() -> AudioOutputInfo {
+        let session = AVAudioSession.sharedInstance()
+        let port = session.currentRoute.outputs.first
+        return AudioOutputInfo(portName: port?.portName,
+                               portType: port?.portType.rawValue,
+                               sampleRate: session.sampleRate > 0 ? session.sampleRate : nil,
+                               channels: port?.channels?.count)
     }
 
     /// 반복/셔플 토글 직후 즉시 갱신된 곡정보를 보낸다(MusicController 중복억제 우회).

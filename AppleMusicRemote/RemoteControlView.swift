@@ -265,6 +265,10 @@ struct RemoteControlView: View {
             Text(net.isConnected
                  ? "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)"
                  : "아이패드(플레이어) 연결 안 됨")
+            if net.isConnected, let out = app.nowPlaying?.output, !out.summary.isEmpty {
+                Text("아이패드 실제 출력: \(out.summary)" + (out.isUSB ? "" : " (USB DAC 아님)"))
+                Text("※ 샘플레이트는 아이패드 오디오 세션 기준 참고값입니다.")
+            }
             if net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
             }
@@ -275,7 +279,7 @@ struct RemoteControlView: View {
             VStack(spacing: 2) {
                 Image(systemName: net.isConnected ? "hifispeaker.2.fill" : "hifispeaker")
                     .font(.system(size: 20))
-                Text(net.isConnected ? "iPad" : "연결")
+                Text(net.isConnected ? (app.nowPlaying?.output?.rateText ?? "iPad") : "연결")
                     .font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(net.isConnected ? app.themeAccent : .white.opacity(0.55))

@@ -302,13 +302,13 @@ private struct PlaylistTreeList: View {
                         NavigationLink(value: PlaylistFolderRef(id: item.id, title: item.title)) {
                             LibraryRow(title: item.title,
                                        subtitle: "\(childCount(of: item.id, in: list.items))개 항목",
-                                       leading: item.artworkJPEG != nil ? .art(item.artworkJPEG) : .icon("folder"))
+                                       leading: .thumb(id: item.id, store: app.thumbs, placeholder: "folder"))
                         }
                     } else {
                         NavigationLink(value: LibraryCollectionRef(category: .playlists, id: item.id,
                                                                    title: item.title, subtitle: item.subtitle)) {
                             LibraryRow(title: item.title, subtitle: item.subtitle,
-                                       leading: .art(item.artworkJPEG))
+                                       leading: .thumb(id: item.id, store: app.thumbs, placeholder: "music.note.list"))
                         }
                     }
                 }
@@ -422,6 +422,22 @@ private struct QueueView: View {
     }
     private var repeatIcon: String { repeatMode == 1 ? "repeat.1" : "repeat" }
 
+    /// 이 앱이 관리하는 대기열에서 '지금 곡부터' 남은 항목. 현재 곡을 못 찾으면 전체.
+    private var managedRows: [QueueEntry] {
+        let entries = app.appQueue
+        guard !entries.isEmpty else { return [] }
+        let np = app.nowPlaying
+        let storeID = np?.storeID.map { MusicLibraryProvider.storePrefix + $0 }
+        if let idx = entries.firstIndex(where: { $0.id == np?.itemID || $0.id == storeID }) {
+            return Array(entries[idx...])
+        }
+        return entries
+    }
+    private func isCurrent(_ e: QueueEntry) -> Bool {
+        guard let np = app.nowPlaying else { return false }
+        return e.id == np.itemID || e.id == np.storeID.map { MusicLibraryProvider.storePrefix + $0 }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -453,7 +469,22 @@ private struct QueueView: View {
                 .padding(.bottom, 6)
                 .disabled(items.isEmpty)
 
-                if items.isEmpty {
+                if !managedRows.isEmpty {
+                    List {
+                        Section {
+                            ForEach(managedRows) { e in
+                                LibraryRow(title: e.title, subtitle: e.artist,
+                                           leading: isCurrent(e) ? .playing : .icon("music.note"),
+                                           highlight: isCurrent(e) ? app.themeAccent : nil)
+                            }
+                        } header: {
+                            Text("재생 대기열 (\(managedRows.count)곡)")
+                        } footer: {
+                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
+                        }
+                    }
+                    .listStyle(.plain)
+                } else if items.isEmpty {
                     LibraryPlaceholder(icon: "music.note.list", text: "대기열이 비어 있습니다.")
                 } else {
                     List {
@@ -482,6 +513,7 @@ private struct QueueView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
             }
+            .onAppear { app.sendCommand(.requestQueue) }
         }
         .presentationDetents([.large])
     }
@@ -722,7 +754,7 @@ private struct TrackList: View {
     private func leading(for item: LibraryItem, index: Int, current: Bool) -> LibraryRow.Leading {
         if showNumbers { return current ? .playing : .number(item.number ?? index + 1) }
         if current { return .icon("speaker.wave.2.fill") }
-        return .art(item.artworkJPEG)   // 앨범아트 썸네일(없으면 음표)
+        return .thumb(id: item.id, store: app.thumbs, placeholder: "music.note")   // 지연 로딩 썸네일
     }
 
     var body: some View {
@@ -837,7 +869,7 @@ private struct PlaylistPickerSheet: View {
                             dismiss()
                         } label: {
                             LibraryRow(title: pl.title, subtitle: pl.subtitle,
-                                       leading: .art(pl.artworkJPEG))
+                                       leading: .thumb(id: pl.id, store: app.thumbs, placeholder: "music.note.list"))
                         }
                         .buttonStyle(.plain)
                     }
@@ -1019,6 +1051,8 @@ private struct LibraryRow: View {
         case number(Int)
         case playing
         case art(Data?)
+        /// 화면에 보일 때 플레이어에 요청해 받는 썸네일(placeholder: 없을 때 아이콘)
+        case thumb(id: String, store: ThumbStore, placeholder: String)
     }
 
     let title: String
@@ -1068,13 +1102,27 @@ private struct LibraryRow: View {
                 .frame(width: 28, alignment: .trailing)
         case .art(let data):
             LibraryThumb(data: data)
+        case .thumb(let id, let store, let placeholder):
+            LazyLibraryThumb(id: id, store: store, placeholder: placeholder)
         }
+    }
+}
+
+/// 지연 로딩 썸네일 — 행이 나타나면 요청하고, 도착하면 이 행만 갱신된다.
+private struct LazyLibraryThumb: View {
+    let id: String
+    @ObservedObject var store: ThumbStore
+    let placeholder: String
+    var body: some View {
+        LibraryThumb(data: store.data(for: id), placeholder: placeholder)
+            .onAppear { store.request(id) }
     }
 }
 
 /// 목록 썸네일 — 아트 데이터가 바뀔 때만 1회 디코드
 private struct LibraryThumb: View {
     let data: Data?
+    var placeholder: String = "music.note"
     @State private var img: UIImage?
     var body: some View {
         Group {
@@ -1082,7 +1130,7 @@ private struct LibraryThumb: View {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 Color.white.opacity(0.06)
-                    .overlay(Image(systemName: "music.note").font(.system(size: 16)).foregroundStyle(.secondary))
+                    .overlay(Image(systemName: placeholder).font(.system(size: 16)).foregroundStyle(.secondary))
             }
         }
         .frame(width: 40, height: 40)

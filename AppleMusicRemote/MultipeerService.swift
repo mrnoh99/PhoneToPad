@@ -26,6 +26,9 @@ final class MultipeerService: NSObject, ObservableObject {
     var onNowPlaying: ((NowPlayingMessage) -> Void)?
     var onPosition: ((PlaybackPosition) -> Void)?
     var onLibrary: ((LibraryListMessage) -> Void)?
+    var onAck: ((AckMessage) -> Void)?
+    var onThumbs: (([ThumbEntry]) -> Void)?
+    var onQueue: ((QueueMessage) -> Void)?
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
@@ -355,6 +358,9 @@ extension MultipeerService: MCSessionDelegate {
             if let np = packet.nowPlaying { self.onNowPlaying?(np) }
             if let pos = packet.position { self.onPosition?(pos) }
             if let lib = packet.library { self.onLibrary?(lib) }
+            if let ack = packet.ack { self.onAck?(ack) }
+            if let t = packet.thumbs { self.onThumbs?(t) }
+            if let q = packet.queue { self.onQueue?(q) }
         }
     }
 

@@ -19,6 +19,8 @@ enum RemoteCommand: String, Codable {
     case enqueueNext        // 함께 오는 `enqueue` 항목을 재생 큐의 맨 앞(다음 곡)에 추가
     case enqueueLater       // 함께 오는 `enqueue` 항목을 재생 큐의 맨 뒤에 추가
     case addToPlaylist      // 함께 오는 `addToPlaylist` 요청으로 곡을 플레이리스트에 추가
+    case requestThumbs      // 함께 오는 `thumbIDs` 의 썸네일을 요청 (화면에 보일 때 지연 로딩)
+    case requestQueue       // 앱이 관리하는 재생 대기열 재전송 요청
 }
 
 struct CommandMessage: Codable {
@@ -29,19 +31,58 @@ struct CommandMessage: Codable {
     var play: PlayLibraryRequest? = nil     // playLibrary 일 때만 사용
     var enqueue: EnqueueRequest? = nil      // enqueueNext/enqueueLater 일 때만 사용
     var addToPlaylist: AddToPlaylistRequest? = nil  // addToPlaylist 일 때만 사용
+    var thumbIDs: [String]? = nil           // requestThumbs 일 때만 사용
+}
+
+/// 플레이어 → 리모컨: 명령 처리 결과(성공/실패). 리모컨 토스트가 '성공 가정'이 되지 않도록.
+struct AckMessage: Codable, Equatable {
+    var command: RemoteCommand
+    var ok: Bool
+    var message: String? = nil
+    var title: String? = nil     // 대상 곡/플레이리스트 이름(표시용)
+}
+
+/// 플레이어 → 리모컨: 지연 요청한 썸네일 묶음
+struct ThumbEntry: Codable, Equatable {
+    var id: String
+    var jpeg: Data?              // nil 이면 아트 없음(재요청 방지용)
+}
+
+/// 이 앱이 시작/조작한 재생의 대기열 항목
+struct QueueEntry: Codable, Equatable, Identifiable {
+    var id: String               // LibraryItem.id
+    var title: String
+    var artist: String? = nil
+}
+
+/// 플레이어 → 리모컨: 앱이 관리하는 재생 대기열.
+/// 시스템 큐는 읽을 수 없으므로, 이 앱이 setQueue / 다음에 재생 / 맨 뒤 추가 한 내용만 정확히 반영된다.
+struct QueueMessage: Codable, Equatable {
+    var entries: [QueueEntry]
+}
+
+/// 아이패드가 읽은 실제 오디오 출력(DAC) 정보
+struct AudioOutputInfo: Codable, Equatable {
+    var portName: String?        // 예: "USB Audio DAC"
+    var portType: String?        // 예: "USBAudio"
+    var sampleRate: Double?      // Hz (오디오 세션 하드웨어 샘플레이트)
+    var channels: Int?
 }
 
 /// 리모컨 → 플레이어: 곡을 사용자 플레이리스트에 추가.
 struct AddToPlaylistRequest: Codable, Equatable {
     var itemID: String       // LibraryItem.id (라이브러리 곡 persistentID / "store:" 스트리밍)
     var playlistID: String   // 대상 플레이리스트 persistentID
+    var songTitle: String? = nil      // ack 토스트 표시용
+    var playlistTitle: String? = nil
 }
 
 /// 리모컨 → 플레이어: 현재 재생 큐에 한 곡을 추가(다음/맨뒤).
 /// itemID 는 LibraryItem.id — 라이브러리 곡은 persistentID, 스트리밍 곡은 "store:" 접두사.
 struct EnqueueRequest: Codable, Equatable {
     var itemID: String
-    var title: String? = nil   // 확인 토스트 표시용(선택)
+    var title: String? = nil   // 확인 토스트·대기열 표시용(선택)
+    var artist: String? = nil
 }
 
 // MARK: - 음악 라이브러리 목록 (리모컨 ↔ 플레이어)
@@ -140,6 +181,8 @@ struct NowPlayingMessage: Codable, Equatable {
     var albumID: String? = nil
     /// Apple Music 카탈로그 곡 ID (스트리밍 곡의 앨범 목차에서 현재 곡 표시용)
     var storeID: String? = nil
+    /// 아이패드의 실제 출력 경로/샘플레이트 (USB DAC 등)
+    var output: AudioOutputInfo? = nil
 }
 
 /// MusicKit(우선) 또는 iTunes 검색으로 얻은 카탈로그 상세 정보 — 화면에 표시용
@@ -174,4 +217,21 @@ struct Packet: Codable {
     var nowPlaying: NowPlayingMessage? = nil
     var position: PlaybackPosition? = nil
     var library: LibraryListMessage? = nil
+    var ack: AckMessage? = nil
+    var thumbs: [ThumbEntry]? = nil
+    var queue: QueueMessage? = nil
+}
+
+extension AudioOutputInfo {
+    /// "44.1 kHz" / "48 kHz"
+    var rateText: String? {
+        guard let r = sampleRate, r > 0 else { return nil }
+        let k = r / 1000
+        return k.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f kHz", k) : String(format: "%.1f kHz", k)
+    }
+    /// "USB Audio DAC · 48 kHz"
+    var summary: String {
+        [portName, rateText].compactMap { $0 }.joined(separator: " · ")
+    }
+    var isUSB: Bool { portType == "USBAudio" }
 }
