@@ -2,13 +2,17 @@ import SwiftUI
 import UIKit
 import SACD30nKit
 
-/// 리모컨 모드의 최상위 화면: [Now Playing] / [라이브러리] / [리모컨(SACD 30n)] 세 탭.
+/// 리모컨 모드의 최상위 화면: [Home] / [Now Playing] / [라이브러리] / [리모컨(SACD 30n)] 네 탭.
 struct RemoteRootView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
 
     var body: some View {
         TabView(selection: $app.remoteTab) {
+            AppleMusicHomeView(app: app, net: net)
+                .tag(RemoteTab.home)
+                .tabItem { Label("Home", systemImage: "house.fill") }
+
             RemoteControlView(app: app, net: net)
                 .tag(RemoteTab.nowPlaying)
                 .tabItem { Label("Now Playing", systemImage: "play.circle.fill") }
@@ -317,7 +321,7 @@ private struct CurrentAlbumView: View {
     @State private var showArt = false
     @State private var showFull = false
     @State private var loadingFull = false
-    @State private var fullTracks: [CatalogArtworkFetcher.AlbumTrack]?
+    @State private var fullAlbum: CatalogArtworkFetcher.AlbumResult?
 
     private let request = LibraryRequest(category: .albums, current: true)
 
@@ -370,8 +374,10 @@ private struct CurrentAlbumView: View {
                     .padding(.bottom, 6)
 
                     if showFull {
-                        FullAlbumInlineList(tracks: fullTracks, loading: loadingFull,
-                                            currentTitle: np?.title ?? "", accent: app.accent)
+                        FullAlbumInlineList(tracks: fullAlbum?.tracks, loading: loadingFull,
+                                            currentTitle: np?.title ?? "", accent: app.accent,
+                                            canPlay: net.isConnected && fullAlbum?.albumStoreID != nil,
+                                            onPlay: playFullAlbumTrack)
                     } else {
                         LibraryLoadState(app: app, net: net, request: request) { list in
                             TrackList(app: app, items: list.items, searchText: searchText, showNumbers: true,
@@ -395,7 +401,7 @@ private struct CurrentAlbumView: View {
         }
         .onAppear { refreshIfAlbumChanged() }
         .onChange(of: app.currentAlbumKey) { _, _ in
-            fullTracks = nil
+            fullAlbum = nil
             showFull = false
             refreshIfAlbumChanged()
         }
@@ -419,14 +425,23 @@ private struct CurrentAlbumView: View {
             return
         }
         withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
-        guard fullTracks == nil, let np else { return }
+        guard fullAlbum == nil, let np else { return }
         loadingFull = true
         let album = app.libraryLists[request]?.collectionTitle ?? np.album
         let artist = np.albumArtist ?? np.artist
         CatalogArtworkFetcher.shared.albumTracks(title: np.title, artist: artist, album: album) { result in
-            fullTracks = result
+            fullAlbum = result
             loadingFull = false
         }
+    }
+
+    /// 전체 앨범 리스트에서 곡 탭 → 아이패드에서 store ID 로 재생(앨범 화면 유지).
+    private func playFullAlbumTrack(_ track: CatalogArtworkFetcher.AlbumTrack) {
+        guard net.isConnected, let albumID = fullAlbum?.albumStoreID, let trackID = track.storeID else { return }
+        app.playLibrary(PlayLibraryRequest(category: .albums,
+                                           collectionID: "store:\(albumID)",
+                                           itemID: "store:\(trackID)"),
+                        showNowPlaying: false)
     }
 }
 
@@ -839,12 +854,14 @@ private struct AlbumArtSheet: View {
     }
 }
 
-/// 전체 앨범(카탈로그) 수록곡을 현재 앨범 목록 자리에서 그대로 보여준다(표시 전용).
+/// 전체 앨범(카탈로그) 수록곡을 현재 앨범 목록 자리에서 보여주고, 탭하면 재생한다.
 private struct FullAlbumInlineList: View {
     let tracks: [CatalogArtworkFetcher.AlbumTrack]?
     let loading: Bool
     let currentTitle: String
     var accent: Color = .white
+    var canPlay: Bool = false
+    var onPlay: (CatalogArtworkFetcher.AlbumTrack) -> Void = { _ in }
 
     var body: some View {
         if loading && tracks == nil {
@@ -858,24 +875,32 @@ private struct FullAlbumInlineList: View {
                 List {
                     ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
                         let cur = tr.title.lowercased() == currentTitle.lowercased()
-                        HStack(spacing: 12) {
-                            Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(cur ? accent : .secondary)
-                                .frame(width: 28, alignment: .trailing)
-                            Text(tr.title)
-                                .font(.callout.weight(cur ? .semibold : .regular))
-                                .foregroundStyle(cur ? accent : .white)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
-                            if cur {
-                                Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
+                        let playable = canPlay && tr.storeID != nil
+                        Button { if playable { onPlay(tr) } } label: {
+                            HStack(spacing: 12) {
+                                Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundStyle(cur ? accent : .secondary)
+                                    .frame(width: 28, alignment: .trailing)
+                                Text(tr.title)
+                                    .font(.callout.weight(cur ? .semibold : .regular))
+                                    .foregroundStyle(cur ? accent : .white)
+                                    .lineLimit(2)
+                                Spacer(minLength: 0)
+                                if cur {
+                                    Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
+                                } else if playable {
+                                    Image(systemName: "play.circle").font(.system(size: 17)).foregroundStyle(.secondary)
+                                }
                             }
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 2)
+                        .buttonStyle(.plain)
+                        .disabled(!playable)
                         .id(idx)
                     }
-                    Text("전체 \(tracks.count)곡")
+                    Text(canPlay ? "전체 \(tracks.count)곡 · 탭해서 재생" : "전체 \(tracks.count)곡")
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
                 .listStyle(.plain)

@@ -12,6 +12,7 @@ enum DeviceRole: String {
 
 /// 리모컨 화면의 탭
 enum RemoteTab: Hashable {
+    case home
     case nowPlaying
     case library
     /// Marantz SACD 30n 리모컨 (SACD30nKit)

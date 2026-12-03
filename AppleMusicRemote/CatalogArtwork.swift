@@ -10,12 +10,13 @@ final class CatalogArtworkFetcher {
     static let shared = CatalogArtworkFetcher()
 
     struct Result { var artwork: Data?; var info: CatalogInfo? }
-    struct AlbumTrack: Equatable { var number: Int?; var title: String }
+    struct AlbumTrack: Equatable { var number: Int?; var title: String; var storeID: String? = nil }
+    struct AlbumResult: Equatable { var albumStoreID: String? = nil; var tracks: [AlbumTrack] = [] }
 
     /// 곡별 카탈로그 결과(600px 앨범아트 포함). 메모리 절약을 위해 최근 40곡까지만 보관
     private let cache = BoundedCache<String, Result>(capacity: 40)
     private var inFlight: Set<String> = []
-    private var albumCache: [String: [AlbumTrack]] = [:]
+    private var albumCache: [String: AlbumResult] = [:]
     private var albumInFlight: Set<String> = []
     private let pixel = 600
 
@@ -56,30 +57,30 @@ final class CatalogArtworkFetcher {
 
     // MARK: - 전체 앨범 트랙 목록 (MusicKit 앨범→트랙 우선, iTunes lookup 폴백)
 
-    /// 현재 앨범의 전체 트랙 목록을 받아온다(앨범 단위 캐시). completion 은 메인 스레드.
+    /// 현재 앨범의 전체 트랙(+store ID) 을 받아온다(앨범 단위 캐시). completion 은 메인 스레드.
     func albumTracks(title: String, artist: String, album: String,
-                     completion: @escaping ([AlbumTrack]) -> Void) {
-        guard !album.isEmpty else { completion([]); return }
+                     completion: @escaping (AlbumResult) -> Void) {
+        guard !album.isEmpty else { completion(AlbumResult()); return }
         let k = "\(artist)|\(album)".lowercased()
         if let c = albumCache[k] { completion(c); return }
-        guard !albumInFlight.contains(k) else { completion([]); return }
+        guard !albumInFlight.contains(k) else { completion(AlbumResult()); return }
         albumInFlight.insert(k)
         Task {
-            let tracks = await Self.fetchAlbumTracks(title: title, artist: artist, album: album)
+            let result = await Self.fetchAlbumResult(title: title, artist: artist, album: album)
             await MainActor.run {
                 self.albumInFlight.remove(k)
-                if !tracks.isEmpty { self.albumCache[k] = tracks }
-                completion(tracks)
+                if !result.tracks.isEmpty { self.albumCache[k] = result }
+                completion(result)
             }
         }
     }
 
-    private static func fetchAlbumTracks(title: String, artist: String, album: String) async -> [AlbumTrack] {
-        if let mk = await musicKitAlbumTracks(artist: artist, album: album), !mk.isEmpty { return mk }
-        return await itunesAlbumTracks(title: title, artist: artist, album: album) ?? []
+    private static func fetchAlbumResult(title: String, artist: String, album: String) async -> AlbumResult {
+        if let mk = await musicKitAlbum(artist: artist, album: album), !mk.tracks.isEmpty { return mk }
+        return await itunesAlbum(title: title, artist: artist, album: album) ?? AlbumResult()
     }
 
-    private static func musicKitAlbumTracks(artist: String, album: String) async -> [AlbumTrack]? {
+    private static func musicKitAlbum(artist: String, album: String) async -> AlbumResult? {
         var status = MusicAuthorization.currentStatus
         if status == .notDetermined { status = await MusicAuthorization.request() }
         guard status == .authorized else { return nil }
@@ -91,7 +92,10 @@ final class CatalogArtworkFetcher {
             guard let best = bestAlbumMatch(resp.albums, album: album, artist: artist) else { return nil }
             let detailed = try await best.with([.tracks])
             guard let tracks = detailed.tracks, !tracks.isEmpty else { return nil }
-            return tracks.map { AlbumTrack(number: $0.trackNumber, title: $0.title) }
+            return AlbumResult(albumStoreID: best.id.rawValue,
+                               tracks: tracks.map {
+                                   AlbumTrack(number: $0.trackNumber, title: $0.title, storeID: $0.id.rawValue)
+                               })
         } catch {
             return nil
         }
@@ -106,7 +110,7 @@ final class CatalogArtworkFetcher {
         return scored.max(by: { $0.1 < $1.1 })?.0 ?? albums.first
     }
 
-    private static func itunesAlbumTracks(title: String, artist: String, album: String) async -> [AlbumTrack]? {
+    private static func itunesAlbum(title: String, artist: String, album: String) async -> AlbumResult? {
         guard let collectionId = await itunesCollectionId(title: title, artist: artist) else { return nil }
         guard var comps = URLComponents(string: "https://itunes.apple.com/lookup") else { return nil }
         comps.queryItems = [
@@ -125,8 +129,10 @@ final class CatalogArtworkFetcher {
             let sorted = songs.sorted {
                 ($0.discNumber ?? 1, $0.trackNumber ?? 0) < ($1.discNumber ?? 1, $1.trackNumber ?? 0)
             }
-            let tracks = sorted.map { AlbumTrack(number: $0.trackNumber, title: $0.trackName ?? "") }
-            return tracks.isEmpty ? nil : tracks
+            let tracks = sorted.map {
+                AlbumTrack(number: $0.trackNumber, title: $0.trackName ?? "", storeID: $0.trackId.map(String.init))
+            }
+            return tracks.isEmpty ? nil : AlbumResult(albumStoreID: String(collectionId), tracks: tracks)
         } catch {
             return nil
         }
@@ -274,6 +280,7 @@ private struct ITunesResponse: Decodable {
 private struct ITunesTrack: Decodable {
     let wrapperType: String?
     let collectionId: Int?
+    let trackId: Int?
     let trackName: String?
     let artistName: String?
     let collectionName: String?

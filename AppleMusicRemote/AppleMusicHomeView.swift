@@ -1,0 +1,230 @@
+import SwiftUI
+import MusicKit
+
+/// Home 탭: Apple Music 홈(차트/브라우즈) + 상단 Apple Music 검색.
+/// 항목을 탭하면 아이패드(플레이어)에서 store ID 로 재생한다. (MusicKit 권한 + 구독 필요)
+struct AppleMusicHomeView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+
+    @State private var auth = MusicAuthorization.currentStatus
+    @State private var searchText = ""
+    @State private var homeSections: [HomeSection] = []
+    @State private var searchSections: [HomeSection] = []
+    @State private var loading = false
+    @State private var errorText: String?
+    @State private var searchTask: Task<Void, Never>?
+
+    @Environment(\.openURL) private var openURL
+
+    private var sections: [HomeSection] {
+        searchText.trimmingCharacters(in: .whitespaces).isEmpty ? homeSections : searchSections
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if auth != .authorized {
+                    authPrompt
+                } else if loading && sections.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Apple Music 홈을 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorText, sections.isEmpty {
+                    placeholder(icon: "exclamationmark.triangle", text: errorText)
+                } else if sections.isEmpty {
+                    placeholder(icon: "magnifyingglass",
+                                text: searchText.isEmpty ? "표시할 항목이 없습니다." : "검색 결과가 없습니다.")
+                } else {
+                    List {
+                        if !net.isConnected {
+                            Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(sections) { section in
+                            Section(section.title) {
+                                ForEach(section.rows) { row in
+                                    Button { row.play() } label: { HomeRowView(row: row) }
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Home")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Apple Music 검색")
+        }
+        .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
+        .onChange(of: searchText) { _, q in scheduleSearch(q) }
+    }
+
+    // MARK: - 권한
+
+    private var authPrompt: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "music.note.house.fill").font(.system(size: 44, weight: .thin)).foregroundStyle(.pink)
+            Text("Apple Music 홈·검색을 쓰려면\nApple Music 접근을 허용하세요.")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Apple Music 허용") {
+                Task {
+                    auth = await MusicAuthorization.request()
+                    if auth == .authorized { await loadHome() }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            if auth == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                Button("설정 열기") { openURL(url) }.font(.footnote)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(32)
+    }
+
+    // MARK: - 데이터 로드
+
+    private func loadHome() async {
+        loading = true; errorText = nil
+        defer { loading = false }
+        do {
+            var req = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Album.self, Playlist.self, Song.self])
+            req.limit = 16
+            let resp = try await req.response()
+            var result: [HomeSection] = []
+            for chart in resp.albumCharts {
+                result.append(HomeSection(title: chart.title, rows: chart.items.map(albumRow)))
+            }
+            for chart in resp.playlistCharts {
+                result.append(HomeSection(title: chart.title, rows: chart.items.map(playlistRow)))
+            }
+            for chart in resp.songCharts {
+                result.append(HomeSection(title: chart.title, rows: chart.items.map(songRow)))
+            }
+            homeSections = result
+        } catch {
+            errorText = "Apple Music 홈을 불러오지 못했습니다. (구독·네트워크 확인)"
+        }
+    }
+
+    private func scheduleSearch(_ query: String) {
+        searchTask?.cancel()
+        let term = query.trimmingCharacters(in: .whitespaces)
+        guard !term.isEmpty else { searchSections = []; return }
+        guard auth == .authorized else { return }
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if Task.isCancelled { return }
+            await runSearch(term)
+        }
+    }
+
+    private func runSearch(_ term: String) async {
+        do {
+            var req = MusicCatalogSearchRequest(term: term, types: [Song.self, Album.self, Playlist.self])
+            req.limit = 20
+            let resp = try await req.response()
+            var result: [HomeSection] = []
+            if !resp.albums.isEmpty { result.append(HomeSection(title: "앨범", rows: resp.albums.map(albumRow))) }
+            if !resp.songs.isEmpty { result.append(HomeSection(title: "노래", rows: resp.songs.map(songRow))) }
+            if !resp.playlists.isEmpty { result.append(HomeSection(title: "플레이리스트", rows: resp.playlists.map(playlistRow))) }
+            if !Task.isCancelled { searchSections = result }
+        } catch {
+            if !Task.isCancelled { searchSections = [] }
+        }
+    }
+
+    // MARK: - 행 생성
+
+    private func albumRow(_ a: Album) -> HomeRow {
+        HomeRow(id: "al-\(a.id.rawValue)", title: a.title, subtitle: a.artistName,
+                artworkURL: a.artwork?.url(width: 120, height: 120)) { playAlbum(a) }
+    }
+
+    private func songRow(_ s: Song) -> HomeRow {
+        HomeRow(id: "so-\(s.id.rawValue)", title: s.title, subtitle: s.artistName,
+                artworkURL: s.artwork?.url(width: 120, height: 120)) { playSong(s) }
+    }
+
+    private func playlistRow(_ p: Playlist) -> HomeRow {
+        HomeRow(id: "pl-\(p.id.rawValue)", title: p.name, subtitle: p.curatorName ?? "플레이리스트",
+                artworkURL: p.artwork?.url(width: 120, height: 120)) {
+            if let url = p.url { openURL(url) }   // 플레이리스트는 Apple Music 앱에서 열기
+        }
+    }
+
+    // MARK: - 재생(아이패드로 전송)
+
+    private func playAlbum(_ a: Album) {
+        app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: "store:\(a.id.rawValue)"))
+    }
+
+    private func playSong(_ s: Song) {
+        Task {
+            let albumID = (try? await s.with([.albums]))?.albums?.first?.id.rawValue
+            await MainActor.run {
+                guard let albumID else { return }
+                app.playLibrary(PlayLibraryRequest(category: .albums,
+                                                   collectionID: "store:\(albumID)",
+                                                   itemID: "store:\(s.id.rawValue)"))
+            }
+        }
+    }
+
+    private func placeholder(icon: String, text: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 36, weight: .thin)).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(32)
+    }
+}
+
+// MARK: - 모델 / 행 뷰
+
+private struct HomeSection: Identifiable {
+    let id = UUID()
+    let title: String
+    let rows: [HomeRow]
+}
+
+private struct HomeRow: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let artworkURL: URL?
+    let play: () -> Void
+}
+
+private struct HomeRowView: View {
+    let row: HomeRow
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: row.artworkURL) { phase in
+                if let img = phase.image {
+                    img.resizable().scaledToFill()
+                } else {
+                    Color.white.opacity(0.06)
+                        .overlay(Image(systemName: "music.note").font(.system(size: 16)).foregroundStyle(.secondary))
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).font(.callout).foregroundStyle(.white).lineLimit(1)
+                if !row.subtitle.isEmpty {
+                    Text(row.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "play.circle").font(.system(size: 18)).foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+}
