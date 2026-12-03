@@ -16,6 +16,8 @@ enum RemoteCommand: String, Codable {
     case seek               // 함께 오는 `seekTime`(초)로 구간 이동
     case requestLibrary     // 함께 오는 `library` 요청으로 라이브러리 목록 요청
     case playLibrary        // 함께 오는 `play` 요청으로 라이브러리 항목 재생
+    case enqueueNext        // 함께 오는 `enqueue` 항목을 재생 큐의 맨 앞(다음 곡)에 추가
+    case enqueueLater       // 함께 오는 `enqueue` 항목을 재생 큐의 맨 뒤에 추가
 }
 
 struct CommandMessage: Codable {
@@ -24,6 +26,14 @@ struct CommandMessage: Codable {
     var seekTime: Double? = nil // seek 일 때만 사용(초)
     var library: LibraryRequest? = nil      // requestLibrary 일 때만 사용
     var play: PlayLibraryRequest? = nil     // playLibrary 일 때만 사용
+    var enqueue: EnqueueRequest? = nil      // enqueueNext/enqueueLater 일 때만 사용
+}
+
+/// 리모컨 → 플레이어: 현재 재생 큐에 한 곡을 추가(다음/맨뒤).
+/// itemID 는 LibraryItem.id — 라이브러리 곡은 persistentID, 스트리밍 곡은 "store:" 접두사.
+struct EnqueueRequest: Codable, Equatable {
+    var itemID: String
+    var title: String? = nil   // 확인 토스트 표시용(선택)
 }
 
 // MARK: - 음악 라이브러리 목록 (리모컨 ↔ 플레이어)

@@ -94,6 +94,9 @@ final class AppModel: ObservableObject {
     @Published var awaitingPlayback = false
     private var awaitingFromTitle: String?
     private var awaitingToken: UUID?
+    /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
+    @Published var enqueueToast: String?
+    private var enqueueToastToken: UUID?
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
     @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
         guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }
@@ -414,6 +417,19 @@ final class AppModel: ObservableObject {
         if showNowPlaying { withAnimation { self.showNowPlaying = true } }
     }
 
+    /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤).
+    func enqueue(itemID: String, title: String?, next: Bool) {
+        let req = EnqueueRequest(itemID: itemID, title: title)
+        multipeer.send(Packet(command: CommandMessage(command: next ? .enqueueNext : .enqueueLater,
+                                                      enqueue: req)))
+        enqueueToast = next ? "다음에 재생: \(title ?? "")" : "맨 뒤에 추가: \(title ?? "")"
+        let token = UUID(); enqueueToastToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.enqueueToastToken == token else { return }
+            self.enqueueToast = nil
+        }
+    }
+
     // MARK: - 플레이어 로컬 셔플/반복 토글 (PlayerView 용)
     func togglePlayerShuffle() {
         let sp = MPMusicPlayerController.systemMusicPlayer
@@ -471,6 +487,10 @@ final class AppModel: ObservableObject {
             // 곡 정보는 재생 준비가 끝난 뒤(onPlaybackStarted) 보낸다.
             // 여기서 바로 보내면 바뀌기 전 곡이 다시 전송돼 리모컨에 이전 곡이 잠깐 보인다.
             library.play(req)
+        case .enqueueNext:
+            if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: true) }
+        case .enqueueLater:
+            if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: false) }
         }
     }
 

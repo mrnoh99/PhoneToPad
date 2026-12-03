@@ -130,16 +130,28 @@ final class MusicLibraryProvider {
     /// 전체 플레이리스트 + 폴더. Apple Music 의 폴더 구조(parentID)를 그대로 싣는다.
     /// 폴더/상위 정보는 공개 상수가 없어 MPMediaPlaylist 의 "isFolder" / "parentPersistentID" 속성을 읽는다.
     private func playlistTree() -> [LibraryItem] {
-        allPlaylists().map { pl in
+        let all = allPlaylists()
+        return all.map { pl in
             let isFolder = Self.isFolder(pl)
             let parent = (pl.value(forProperty: "parentPersistentID") as? NSNumber)?.uint64Value ?? 0
+            let art: Data?
+            if isFolder {
+                // 폴더: 안에 든 플레이리스트들의 대표 아트로 2×2 모자이크
+                let kids = all.filter {
+                    !Self.isFolder($0) &&
+                    (($0.value(forProperty: "parentPersistentID") as? NSNumber)?.uint64Value ?? 0) == pl.persistentID
+                }
+                art = Self.mosaic(kids.prefix(4).map { $0.representativeItem })
+            } else {
+                art = Self.thumb(pl.representativeItem)
+            }
             return LibraryItem(id: String(pl.persistentID),
                                title: pl.name ?? (isFolder ? "이름 없는 폴더" : "이름 없는 플레이리스트"),
                                subtitle: isFolder ? nil : "\(pl.count)곡",
                                count: pl.count,
                                isFolder: isFolder ? true : nil,
                                parentID: parent != 0 ? String(parent) : nil,
-                               artworkJPEG: isFolder ? nil : Self.thumb(pl.representativeItem))
+                               artworkJPEG: art)
         }
     }
 
@@ -156,6 +168,28 @@ final class MusicLibraryProvider {
         guard let art = item?.artwork,
               let img = art.image(at: CGSize(width: 72, height: 72)) else { return nil }
         return img.jpegData(compressionQuality: 0.55)
+    }
+
+    /// 폴더용 2×2 모자이크 썸네일
+    private static func mosaic(_ items: [MPMediaItem?], size: CGFloat = 80) -> Data? {
+        let imgs = items.compactMap { $0?.artwork?.image(at: CGSize(width: size / 2, height: size / 2)) }
+        guard !imgs.isEmpty else { return nil }
+        let s = CGSize(width: size, height: size)
+        let img = UIGraphicsImageRenderer(size: s).image { _ in
+            UIColor(white: 0.1, alpha: 1).setFill()
+            UIRectFill(CGRect(origin: .zero, size: s))
+            if imgs.count == 1 {
+                imgs[0].draw(in: CGRect(origin: .zero, size: s))
+            } else {
+                let h = size / 2
+                let rects = [CGRect(x: 0, y: 0, width: h, height: h),
+                             CGRect(x: h, y: 0, width: h, height: h),
+                             CGRect(x: 0, y: h, width: h, height: h),
+                             CGRect(x: h, y: h, width: h, height: h)]
+                for (i, im) in imgs.prefix(4).enumerated() { im.draw(in: rects[i]) }
+            }
+        }
+        return img.jpegData(compressionQuality: 0.6)
     }
 
     private func songItem(_ item: MPMediaItem, inAlbum: Bool) -> LibraryItem {
@@ -532,6 +566,31 @@ final class MusicLibraryProvider {
             fix: { [weak self] in
                 if let start { self?.player.nowPlayingItem = start }
             })
+        return true
+    }
+
+    /// 현재 재생 큐에 한 곡을 추가한다. next == true 면 다음 곡(맨 앞), false 면 맨 뒤.
+    func enqueue(itemID: String, next: Bool) -> Bool {
+        guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
+        let descriptor: MPMusicPlayerQueueDescriptor
+        if itemID.hasPrefix(Self.storePrefix) {
+            // 스트리밍(카탈로그) 곡
+            descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [String(itemID.dropFirst(Self.storePrefix.count))])
+        } else if let pid = UInt64(itemID) {
+            // 라이브러리 곡: persistentID 로 찾는다
+            let q = MPMediaQuery.songs()
+            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+            guard let item = q.items?.first else { return false }
+            descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [item]))
+        } else {
+            // 접두사 없는 store ID 로 간주
+            descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [itemID])
+        }
+        if next {
+            player.prepend(descriptor)
+        } else {
+            player.append(descriptor)
+        }
         return true
     }
 

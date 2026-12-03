@@ -31,17 +31,28 @@ struct RemoteRootView: View {
                 .tag(RemoteTab.sacd)
                 .tabItem { Label("리모콘", systemImage: "av.remote") }
         }
-        // 미니플레이어 (탭 바 바로 위) — 탭하면 전체 재생 화면
-        .overlay(alignment: .bottom) {
+        // 미니플레이어 (탭 바 바로 위) — safeAreaInset 이라 리스트가 그만큼 공간을 비워 가리지 않음
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             MiniPlayerBar(app: app, net: net)
                 .padding(.horizontal, 8)
-                .padding(.bottom, 50)
+                .padding(.bottom, 4)
         }
         .sheet(isPresented: $app.showNowPlaying) {
             RemoteControlView(app: app, net: net)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
         }
+        .overlay(alignment: .bottom) {
+            if let toast = app.enqueueToast {
+                Text(toast)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 130)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: app.enqueueToast)
     }
 }
 
@@ -285,7 +296,7 @@ private struct PlaylistTreeList: View {
                         NavigationLink(value: PlaylistFolderRef(id: item.id, title: item.title)) {
                             LibraryRow(title: item.title,
                                        subtitle: "\(childCount(of: item.id, in: list.items))개 항목",
-                                       leading: .icon("folder"))
+                                       leading: item.artworkJPEG != nil ? .art(item.artworkJPEG) : .icon("folder"))
                         }
                     } else {
                         NavigationLink(value: LibraryCollectionRef(category: .playlists, id: item.id,
@@ -605,12 +616,15 @@ private struct TrackList: View {
                 List {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
                         let current = item.id == currentID
-                        Button { onSelect(item) } label: {
-                            LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
-                                       leading: leading(for: item, index: index, current: current),
-                                       highlight: current ? app.accent : nil)
+                        HStack(spacing: 0) {
+                            Button { onSelect(item) } label: {
+                                LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
+                                           leading: leading(for: item, index: index, current: current),
+                                           highlight: current ? app.accent : nil)
+                            }
+                            .buttonStyle(.plain)
+                            TrackMenu(app: app, item: item)
                         }
-                        .buttonStyle(.plain)
                         .id(item.id)
                     }
                     if totalCount > items.count {
@@ -626,6 +640,30 @@ private struct TrackList: View {
                 }
             }
         }
+    }
+}
+
+/// 곡 행 오른쪽의 ⋯ 메뉴 (Apple Music 처럼): 재생 큐에 추가
+private struct TrackMenu: View {
+    @ObservedObject var app: AppModel
+    let item: LibraryItem
+
+    var body: some View {
+        Menu {
+            Button {
+                app.enqueue(itemID: item.id, title: item.title, next: true)
+            } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button {
+                app.enqueue(itemID: item.id, title: item.title, next: false)
+            } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

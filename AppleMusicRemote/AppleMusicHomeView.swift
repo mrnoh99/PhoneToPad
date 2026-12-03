@@ -76,6 +76,25 @@ struct AppleMusicHomeView: View {
             }
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if net.isConnected, !net.connectedPeerNames.isEmpty {
+                            Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
+                        } else {
+                            Text(net.statusDetail)
+                        }
+                        Divider()
+                        Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
+                        Button(role: .destructive) { app.resetRole() } label: {
+                            Label("역할 변경", systemImage: "arrow.left.arrow.right")
+                        }
+                    } label: {
+                        Image(systemName: net.isConnected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                            .foregroundStyle(net.isConnected ? .green : .secondary)
+                    }
+                }
+            }
             .searchableIf(mode == .search, text: $searchText)
             .sheet(item: $selectedPlaylist) { pl in
                 PlaylistTracksSheet(playlist: pl, app: app, net: net)
