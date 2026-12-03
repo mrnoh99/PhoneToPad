@@ -31,7 +31,11 @@ struct AppleMusicHomeView: View {
     @Environment(\.openURL) private var openURL
 
     private var sections: [HomeSection] {
-        mode == .search ? searchSections : homeSections
+        if mode == .search {
+            // 검색어 없으면 둘러보기(차트) 표시, 있으면 검색 결과
+            return searchText.trimmingCharacters(in: .whitespaces).isEmpty ? homeSections : searchSections
+        }
+        return homeSections
     }
 
     var body: some View {
@@ -77,7 +81,7 @@ struct AppleMusicHomeView: View {
                 PlaylistTracksSheet(playlist: pl, app: app, net: net)
             }
         }
-        .task { if mode != .search, auth == .authorized, homeSections.isEmpty { await loadHome() } }
+        .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
     }
 
@@ -109,23 +113,45 @@ struct AppleMusicHomeView: View {
         loading = true; errorText = nil
         defer { loading = false }
         do {
-            var req = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Album.self, Playlist.self, Song.self])
-            req.limit = 16
-            let resp = try await req.response()
-            var result: [HomeSection] = []
-            for chart in resp.albumCharts {
-                result.append(HomeSection(title: chart.title, rows: chart.items.map(albumRow)))
-            }
-            for chart in resp.playlistCharts {
-                result.append(HomeSection(title: chart.title, rows: chart.items.map(playlistRow)))
-            }
-            for chart in resp.songCharts {
-                result.append(HomeSection(title: chart.title, rows: chart.items.map(songRow)))
-            }
-            homeSections = result
+            // 홈 = 개인화 추천(For You), 새로운 음악/검색 둘러보기 = 차트
+            homeSections = mode == .home ? try await loadRecommendations() : try await loadCharts()
         } catch {
-            errorText = "Apple Music 홈을 불러오지 못했습니다. (구독·네트워크 확인)"
+            errorText = "Apple Music 를 불러오지 못했습니다. (구독·네트워크 확인)"
         }
+    }
+
+    /// For You — 개인화 추천 섹션 (사용자 계정 기반)
+    private func loadRecommendations() async throws -> [HomeSection] {
+        var req = MusicPersonalRecommendationsRequest()
+        req.limit = 12
+        let resp = try await req.response()
+        var result: [HomeSection] = []
+        for rec in resp.recommendations {
+            var rows: [HomeRow] = []
+            rows += rec.playlists.map(playlistRow)
+            rows += rec.albums.map(albumRow)
+            if !rows.isEmpty { result.append(HomeSection(title: rec.title ?? "추천", rows: rows)) }
+        }
+        // 추천이 비어 있으면(미구독 등) 차트로 폴백
+        return result.isEmpty ? try await loadCharts() : result
+    }
+
+    /// 인기 차트 (앨범/플레이리스트/노래)
+    private func loadCharts() async throws -> [HomeSection] {
+        var req = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Album.self, Playlist.self, Song.self])
+        req.limit = 16
+        let resp = try await req.response()
+        var result: [HomeSection] = []
+        for chart in resp.albumCharts {
+            result.append(HomeSection(title: chart.title, rows: chart.items.map(albumRow)))
+        }
+        for chart in resp.playlistCharts {
+            result.append(HomeSection(title: chart.title, rows: chart.items.map(playlistRow)))
+        }
+        for chart in resp.songCharts {
+            result.append(HomeSection(title: chart.title, rows: chart.items.map(songRow)))
+        }
+        return result
     }
 
     private func scheduleSearch(_ query: String) {
