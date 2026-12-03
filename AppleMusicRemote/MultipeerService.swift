@@ -17,6 +17,10 @@ final class MultipeerService: NSObject, ObservableObject {
     @Published var statusDetail: String = "대기 중"
     @Published var startFailed: Bool = false
     @Published var nearbyMatchCount: Int = 0
+    /// 지금 쓰는 전송 경로: "LAN(TCP)" 직접 연결 / "Multipeer" / "" (연결 없음)
+    @Published var transportName: String = ""
+    /// 같은 LAN 의 직접 TCP 연결 (Network.framework). 가능하면 우선 사용하고 Multipeer 는 폴백.
+    private let lan = LANTransport()
     /// 리모컨: 마지막 왕복 지연(ms). 플레이어의 메인 스레드 처리 시간까지 포함한다.
     @Published var rttMs: Double?
     /// 지연·트래픽 요약(메뉴 표시용)
@@ -62,6 +66,19 @@ final class MultipeerService: NSObject, ObservableObject {
     override init() {
         super.init()
         makeSession()
+        lan.onReady = { [weak self] _ in
+            self?.runOnMain {
+                self?.updateConnectionStateOnMain()
+                self?.setStatusOnMain("연결됨 (LAN 직접 연결)", failed: false)
+            }
+        }
+        lan.onClosed = { [weak self] in
+            self?.runOnMain {
+                self?.updateConnectionStateOnMain()
+                if self?.isConnected == false { self?.setStatusOnMain("상대 기기 검색 중…", failed: false) }
+            }
+        }
+        lan.onData = { [weak self] data in self?.handleIncoming(data) }
     }
 
     private func makeSession() {
@@ -93,6 +110,7 @@ final class MultipeerService: NSObject, ObservableObject {
         pairToken = makeToken(code: code)
         pendingPeers.removeAll()
         setStatusOnMain("상대 기기 검색 중…", failed: false)
+        lan.start(role: role, code: code, deviceName: UIDevice.current.name)
 
         makeDiscovery()
         updateConnectionStateOnMain()
@@ -104,6 +122,7 @@ final class MultipeerService: NSObject, ObservableObject {
     }
 
     private func stopOnMain() {
+        lan.stop()
         stopInviteRetries()
         retireDiscovery()
         session.disconnect()
@@ -120,6 +139,7 @@ final class MultipeerService: NSObject, ObservableObject {
     func rescan() {
         runOnMain {
             guard self.myRole != .unset else { return }
+            self.lan.restart()
             guard !self.isHandshaking else { return }
             self.discoveredMatches.removeAll()
             self.pendingPeers.removeAll()
@@ -137,6 +157,7 @@ final class MultipeerService: NSObject, ObservableObject {
     func wakeUp() {
         runOnMain {
             guard self.myRole != .unset else { return }
+            self.lan.wakeUp()
             guard self.session.connectedPeers.isEmpty else { return }
             guard !self.isHandshaking else { return }
 
@@ -150,13 +171,36 @@ final class MultipeerService: NSObject, ObservableObject {
         }
     }
 
+    /// Multipeer / LAN 어느 경로로 오든 같은 곳에서 해석해 콜백으로 넘긴다.
+    private func handleIncoming(_ data: Data) {
+        guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+        runOnMain {
+            Self.record(&self.inStats, kind: packet.kind, bytes: data.count)
+            if let t = packet.ping { self.send(Packet(pong: t), reliable: false) }
+            if let t = packet.pong { self.handlePong(t) }
+            if let cmd = packet.command { self.onCommand?(cmd) }
+            if let np = packet.nowPlaying { self.onNowPlaying?(np) }
+            if let pos = packet.position { self.onPosition?(pos) }
+            if let lib = packet.library { self.onLibrary?(lib) }
+            if let ack = packet.ack { self.onAck?(ack) }
+            if let t = packet.thumbs { self.onThumbs?(t) }
+            if let q = packet.queue { self.onQueue?(q) }
+        }
+    }
+
     /// reliable == false 는 '최신값만 의미 있는' 작은 패킷(진행 위치·볼륨 중간값·핑)용.
     /// 유실돼도 곧 다음 값이 오므로, 재전송 대기로 뒤따르는 명령이 막히지 않는다.
     func send(_ packet: Packet, reliable: Bool = true) {
         runOnMain {
+            guard let data = try? JSONEncoder().encode(packet) else { return }
+            // 1순위: LAN 직접 연결 (TCP 라 reliable 여부와 무관하게 순서대로 전달됨)
+            if self.lan.send(data) {
+                Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
+                return
+            }
+            // 폴백: Multipeer
             guard !self.session.connectedPeers.isEmpty else { return }
             do {
-                let data = try JSONEncoder().encode(packet)
                 try self.session.send(data, toPeers: self.session.connectedPeers,
                                       with: reliable ? .reliable : .unreliable)
                 Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
@@ -221,7 +265,8 @@ final class MultipeerService: NSObject, ObservableObject {
                 .map { "\($0.key) \(kb($0.value.bytes))KB×\($0.value.count)(최대 \(kb($0.value.maxBytes))KB)" }
                 .joined(separator: ", ")
         }
-        var lines = [String(format: "지연 %.0fms · 평균 %.0f · 최악 %.0f", rttMs ?? 0, avg, worst),
+        var lines = ["경로: \(transportName.isEmpty ? "-" : transportName)",
+                     String(format: "지연 %.0fms · 평균 %.0f · 최악 %.0f", rttMs ?? 0, avg, worst),
                      "송신 \(kb(Int(Double(outB) / elapsed)))KB/s · 수신 \(kb(Int(Double(inB) / elapsed)))KB/s"]
         if !outStats.isEmpty { lines.append("송신 상위: " + top(outStats)) }
         if !inStats.isEmpty { lines.append("수신 상위: " + top(inStats)) }
@@ -267,7 +312,7 @@ final class MultipeerService: NSObject, ObservableObject {
             UIApplication.shared.applicationState == .active ? 0.5 : 1.5
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.myRole != .unset else { return }
-            guard self.session.connectedPeers.isEmpty else { return }
+            guard self.session.connectedPeers.isEmpty, !self.lan.isReady else { return }
             guard !self.isHandshaking else { return }
             self.pendingPeers.removeAll()
             self.restartDiscovery()
@@ -290,7 +335,7 @@ final class MultipeerService: NSObject, ObservableObject {
                     timer.invalidate()
                     return
                 }
-                if !self.session.connectedPeers.isEmpty {
+                if !self.session.connectedPeers.isEmpty || self.lan.isReady {
                     self.stopInviteRetries()
                     return
                 }
@@ -375,11 +420,14 @@ final class MultipeerService: NSObject, ObservableObject {
     }
 
     private func updateConnectionStateOnMain() {
-        let peers = session.connectedPeers.map {
+        let mcPeers = session.connectedPeers.map {
             $0.displayName.components(separatedBy: "#").first ?? $0.displayName
         }
+        var peers = mcPeers
+        if peers.isEmpty, lan.isReady, let n = lan.peerName { peers = [n] }
         connectedPeerNames = peers
         isConnected = !peers.isEmpty
+        transportName = lan.isReady ? "LAN(TCP)" : (!mcPeers.isEmpty ? "Multipeer" : "")
         if isConnected { startPingIfNeeded() } else { stopPing() }
     }
 
@@ -430,19 +478,7 @@ extension MultipeerService: MCSessionDelegate {
     }
 
     func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
-        runOnMain {
-            Self.record(&self.inStats, kind: packet.kind, bytes: data.count)
-            if let t = packet.ping { self.send(Packet(pong: t), reliable: false) }
-            if let t = packet.pong { self.handlePong(t) }
-            if let cmd = packet.command { self.onCommand?(cmd) }
-            if let np = packet.nowPlaying { self.onNowPlaying?(np) }
-            if let pos = packet.position { self.onPosition?(pos) }
-            if let lib = packet.library { self.onLibrary?(lib) }
-            if let ack = packet.ack { self.onAck?(ack) }
-            if let t = packet.thumbs { self.onThumbs?(t) }
-            if let q = packet.queue { self.onQueue?(q) }
-        }
+        handleIncoming(data)
     }
 
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}

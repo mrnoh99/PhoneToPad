@@ -16,7 +16,7 @@ iOS 에는 "다른 기기의 Music 앱을 네트워크로 원격 조종" 하는 
 | **아이패드** | 플레이어 / 중계 | 받은 명령을 `MPMusicPlayerController.systemMusicPlayer` 로 **실제 Music 앱**에 전달 + 현재 곡 정보 전송 |
 | **아이폰** | 리모컨 | 버튼/슬라이더로 명령 전송 + 곡 정보 표시 |
 
-- 두 기기 연결: **MultipeerConnectivity** (근거리 자동 검색·연결, 외부 서버 불필요)
+- 두 기기 연결: 같은 LAN 이면 **Network.framework 직접 TCP 연결**(Bonjour 탐색 + PIN 키 AES-GCM 암호화, 지연 낮음)을 우선 쓰고, 안 되면 **MultipeerConnectivity**(근거리 자동 검색·연결)로 자동 폴백. 외부 서버 불필요
 - 외부 라이브러리 의존성 없음 — 전부 Apple 프레임워크(SwiftUI / MultipeerConnectivity / MediaPlayer / AVFoundation / CryptoKit)
 
 ### 화면 구성 (역할별로 다름)
@@ -72,7 +72,8 @@ AppleMusicRemote/
   LyricsView.swift                # 가사 버튼 + 가사 창(싱크 가사 강조/탭 이동)
   BoundedCache.swift              # 개수 제한(LRU) 캐시 — 가사·앨범아트 캐시 메모리 상한
   Messages.swift                  # Codable 명령 / 곡정보 패킷
-  MultipeerService.swift          # MCSession 송수신 + 페어링 코드/역할 매칭/자동 재연결
+  MultipeerService.swift          # 송수신 허브: LAN 직접 연결 우선 → Multipeer 폴백, 페어링 코드/역할 매칭/자동 재연결, 지연 측정
+  LANTransport.swift              # Network.framework TCP + Bonjour(_phonetopad._tcp) + PIN 파생키 AES-GCM
   MusicController.swift           # systemMusicPlayer 제어 + 곡정보 관찰
   VolumeController.swift          # MPVolumeView 볼륨 조작
 ```

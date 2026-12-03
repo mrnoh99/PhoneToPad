@@ -42,6 +42,7 @@
 	<array>
 		<string>_ammusic-rc._tcp</string>
 		<string>_ammusic-rc._udp</string>
+		<string>_phonetopad._tcp</string>
 	</array>
 
 	<key>UILaunchScreen</key>
