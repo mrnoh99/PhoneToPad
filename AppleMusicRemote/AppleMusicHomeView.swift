@@ -14,6 +14,7 @@ struct AppleMusicHomeView: View {
     @State private var loading = false
     @State private var errorText: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var selectedPlaylist: Playlist?
 
     @Environment(\.openURL) private var openURL
 
@@ -59,6 +60,9 @@ struct AppleMusicHomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Apple Music 검색")
+            .sheet(item: $selectedPlaylist) { pl in
+                PlaylistTracksSheet(playlist: pl, app: app, net: net)
+            }
         }
         .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
@@ -153,7 +157,7 @@ struct AppleMusicHomeView: View {
     private func playlistRow(_ p: Playlist) -> HomeRow {
         HomeRow(id: "pl-\(p.id.rawValue)", title: p.name, subtitle: p.curatorName ?? "플레이리스트",
                 artworkURL: p.artwork?.url(width: 120, height: 120)) {
-            if let url = p.url { openURL(url) }   // 플레이리스트는 Apple Music 앱에서 열기
+            selectedPlaylist = p   // 수록곡을 펼쳐 그중 한 곡을 골라 재생
         }
     }
 
@@ -226,5 +230,104 @@ private struct HomeRowView: View {
             Image(systemName: "play.circle").font(.system(size: 18)).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// 플레이리스트 수록곡을 펼쳐 보여주고, 한 곡을 고르면 아이패드에서 재생한다(곡의 앨범을 store 큐로).
+private struct PlaylistTracksSheet: View {
+    let playlist: Playlist
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var tracks: [Track] = []
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("수록곡을 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if tracks.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "music.note.list").font(.system(size: 36, weight: .thin)).foregroundStyle(.secondary)
+                        Text("수록곡을 찾지 못했습니다.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        if !net.isConnected {
+                            Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in
+                            Button { play(track) } label: { row(track, index: idx) }
+                                .buttonStyle(.plain)
+                                .disabled(!net.isConnected || !isSong(track))
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle(playlist.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            let detailed = try await playlist.with([.tracks])
+            tracks = Array(detailed.tracks ?? [])
+        } catch {
+            tracks = []
+        }
+        loading = false
+    }
+
+    private func isSong(_ track: Track) -> Bool {
+        if case .song = track { return true }
+        return false
+    }
+
+    private func row(_ track: Track, index: Int) -> some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: track.artwork?.url(width: 100, height: 100)) { phase in
+                if let img = phase.image { img.resizable().scaledToFill() }
+                else { Color.white.opacity(0.06).overlay(Image(systemName: "music.note").font(.system(size: 14)).foregroundStyle(.secondary)) }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title).font(.callout).foregroundStyle(.white).lineLimit(1)
+                Text(track.artistName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if isSong(track) {
+                Image(systemName: "play.circle").font(.system(size: 17)).foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func play(_ track: Track) {
+        guard case .song(let song) = track else { return }
+        Task {
+            let albumID = (try? await song.with([.albums]))?.albums?.first?.id.rawValue
+            await MainActor.run {
+                guard let albumID else { return }
+                app.playLibrary(PlayLibraryRequest(category: .albums,
+                                                   collectionID: "store:\(albumID)",
+                                                   itemID: "store:\(song.id.rawValue)"))
+            }
+        }
     }
 }
