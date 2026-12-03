@@ -18,6 +18,7 @@ enum RemoteCommand: String, Codable {
     case playLibrary        // 함께 오는 `play` 요청으로 라이브러리 항목 재생
     case enqueueNext        // 함께 오는 `enqueue` 항목을 재생 큐의 맨 앞(다음 곡)에 추가
     case enqueueLater       // 함께 오는 `enqueue` 항목을 재생 큐의 맨 뒤에 추가
+    case addToPlaylist      // 함께 오는 `addToPlaylist` 요청으로 곡을 플레이리스트에 추가
 }
 
 struct CommandMessage: Codable {
@@ -27,6 +28,13 @@ struct CommandMessage: Codable {
     var library: LibraryRequest? = nil      // requestLibrary 일 때만 사용
     var play: PlayLibraryRequest? = nil     // playLibrary 일 때만 사용
     var enqueue: EnqueueRequest? = nil      // enqueueNext/enqueueLater 일 때만 사용
+    var addToPlaylist: AddToPlaylistRequest? = nil  // addToPlaylist 일 때만 사용
+}
+
+/// 리모컨 → 플레이어: 곡을 사용자 플레이리스트에 추가.
+struct AddToPlaylistRequest: Codable, Equatable {
+    var itemID: String       // LibraryItem.id (라이브러리 곡 persistentID / "store:" 스트리밍)
+    var playlistID: String   // 대상 플레이리스트 persistentID
 }
 
 /// 리모컨 → 플레이어: 현재 재생 큐에 한 곡을 추가(다음/맨뒤).
@@ -85,6 +93,8 @@ struct LibraryItem: Codable, Equatable, Identifiable, Hashable {
     var isFolder: Bool? = nil    // 플레이리스트 폴더 여부
     var parentID: String? = nil  // 상위 플레이리스트 폴더 ID (최상위면 nil)
     var artworkJPEG: Data? = nil // 작은 앨범아트 썸네일(플레이리스트/곡)
+    var albumID: String? = nil   // 라이브러리 곡이 속한 앨범 persistentID ("앨범으로 이동"용)
+    var albumTitle: String? = nil // 그 앨범 제목
 }
 
 /// 플레이어 → 리모컨: 목록 응답

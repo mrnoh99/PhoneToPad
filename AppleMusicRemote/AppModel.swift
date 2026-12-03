@@ -97,6 +97,8 @@ final class AppModel: ObservableObject {
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
     private var enqueueToastToken: UUID?
+    /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
+    @Published var pendingAlbumNav: LibraryCollectionRef?
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
     @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
         guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }
@@ -422,7 +424,19 @@ final class AppModel: ObservableObject {
         let req = EnqueueRequest(itemID: itemID, title: title)
         multipeer.send(Packet(command: CommandMessage(command: next ? .enqueueNext : .enqueueLater,
                                                       enqueue: req)))
-        enqueueToast = next ? "다음에 재생: \(title ?? "")" : "맨 뒤에 추가: \(title ?? "")"
+        showToast(next ? "다음에 재생: \(title ?? "")" : "맨 뒤에 추가: \(title ?? "")")
+    }
+
+    /// 리모컨: 곡을 플레이리스트에 추가.
+    func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?) {
+        let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID)
+        multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
+        showToast("\(playlistTitle ?? "플레이리스트")에 추가: \(songTitle ?? "")")
+    }
+
+    /// 짧은 확인 토스트 표시
+    private func showToast(_ text: String) {
+        enqueueToast = text
         let token = UUID(); enqueueToastToken = token
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.enqueueToastToken == token else { return }
@@ -491,6 +505,10 @@ final class AppModel: ObservableObject {
             if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: true) }
         case .enqueueLater:
             if let e = cmd.enqueue { _ = library.enqueue(itemID: e.itemID, next: false) }
+        case .addToPlaylist:
+            if let a = cmd.addToPlaylist {
+                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID) { _ in }
+            }
         }
     }
 

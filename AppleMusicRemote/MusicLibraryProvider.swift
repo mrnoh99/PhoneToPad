@@ -196,12 +196,15 @@ final class MusicLibraryProvider {
         let artist = item.artist ?? ""
         let sub = inAlbum ? artist
             : [artist, item.albumTitle ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let albumPID = item.albumPersistentID
         return LibraryItem(id: String(item.persistentID),
                            title: item.title ?? "알 수 없는 곡",
                            subtitle: sub.isEmpty ? nil : sub,
                            duration: item.playbackDuration > 0 ? item.playbackDuration : nil,
                            number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
-                           artworkJPEG: inAlbum ? nil : Self.thumb(item))
+                           artworkJPEG: inAlbum ? nil : Self.thumb(item),
+                           albumID: albumPID != 0 ? String(albumPID) : nil,
+                           albumTitle: item.albumTitle)
     }
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)
@@ -592,6 +595,30 @@ final class MusicLibraryProvider {
             player.append(descriptor)
         }
         return true
+    }
+
+    /// 곡을 사용자 플레이리스트에 추가한다.
+    func addToPlaylist(itemID: String, playlistID: String, completion: @escaping (Bool) -> Void) {
+        guard MPMediaLibrary.authorizationStatus() == .authorized,
+              let plPID = UInt64(playlistID), let pl = playlist(id: plPID) else {
+            completion(false); return
+        }
+        if itemID.hasPrefix(Self.storePrefix) {
+            // 스트리밍 곡: 카탈로그 상품 ID 로 추가
+            let sid = String(itemID.dropFirst(Self.storePrefix.count))
+            pl.addItem(withProductID: sid) { error in
+                DispatchQueue.main.async { completion(error == nil) }
+            }
+        } else if let pid = UInt64(itemID) {
+            let q = MPMediaQuery.songs()
+            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+            guard let item = q.items?.first else { completion(false); return }
+            pl.add([item]) { error in
+                DispatchQueue.main.async { completion(error == nil) }
+            }
+        } else {
+            completion(false)
+        }
     }
 
     /// prepareToPlay 완료 후 시작 곡을 확인·보정하고 재생한다.
