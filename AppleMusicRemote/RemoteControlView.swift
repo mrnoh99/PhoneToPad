@@ -46,6 +46,18 @@ struct RemoteControlView: View {
                 }
             }
         }
+        // 재생 화면을 아래로 내려 닫는 그래버 (Apple Music)
+        .overlay(alignment: .top) {
+            Button { app.showNowPlaying = false } label: {
+                Image(systemName: "chevron.compact.down")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .onChange(of: app.nowPlaying?.volume) { _, newValue in
@@ -229,7 +241,7 @@ struct RemoteControlView: View {
             outputButton
             Spacer()
 
-            Button { app.remoteTab = .library } label: {
+            Button { app.showNowPlaying = false; app.remoteTab = .library } label: {
                 Image(systemName: "list.bullet").font(.system(size: 20))
             }
             .buttonStyle(.plain)

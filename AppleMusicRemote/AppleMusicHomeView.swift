@@ -1,11 +1,23 @@
 import SwiftUI
 import MusicKit
 
-/// Home 탭: Apple Music 홈(차트/브라우즈) + 상단 Apple Music 검색.
-/// 항목을 탭하면 아이패드(플레이어)에서 store ID 로 재생한다. (MusicKit 권한 + 구독 필요)
+/// 홈/새로운 음악/검색 공용 브라우즈 모드
+enum AppleMusicBrowseMode {
+    case home, new, search
+    var title: String {
+        switch self {
+        case .home: return "홈"
+        case .new: return "새로운 음악"
+        case .search: return "검색"
+        }
+    }
+}
+
+/// Apple Music 홈 / 새로운 음악 / 검색 탭 (MusicKit). 항목 탭 → 아이패드에서 store ID 로 재생.
 struct AppleMusicHomeView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
+    var mode: AppleMusicBrowseMode = .home
 
     @State private var auth = MusicAuthorization.currentStatus
     @State private var searchText = ""
@@ -19,7 +31,7 @@ struct AppleMusicHomeView: View {
     @Environment(\.openURL) private var openURL
 
     private var sections: [HomeSection] {
-        searchText.trimmingCharacters(in: .whitespaces).isEmpty ? homeSections : searchSections
+        mode == .search ? searchSections : homeSections
     }
 
     var body: some View {
@@ -30,14 +42,16 @@ struct AppleMusicHomeView: View {
                 } else if loading && sections.isEmpty {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("Apple Music 홈을 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Apple Music 를 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let errorText, sections.isEmpty {
                     placeholder(icon: "exclamationmark.triangle", text: errorText)
                 } else if sections.isEmpty {
                     placeholder(icon: "magnifyingglass",
-                                text: searchText.isEmpty ? "표시할 항목이 없습니다." : "검색 결과가 없습니다.")
+                                text: mode == .search
+                                    ? (searchText.isEmpty ? "검색어를 입력하세요." : "검색 결과가 없습니다.")
+                                    : "표시할 항목이 없습니다.")
                 } else {
                     List {
                         if !net.isConnected {
@@ -56,15 +70,14 @@ struct AppleMusicHomeView: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("Home")
+            .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Apple Music 검색")
+            .searchableIf(mode == .search, text: $searchText)
             .sheet(item: $selectedPlaylist) { pl in
                 PlaylistTracksSheet(playlist: pl, app: app, net: net)
             }
         }
-        .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
+        .task { if mode != .search, auth == .authorized, homeSections.isEmpty { await loadHome() } }
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
     }
 
@@ -329,5 +342,17 @@ private struct PlaylistTracksSheet: View {
         app.playLibrary(PlayLibraryRequest(category: .albums,
                                            itemID: "store:\(song.id.rawValue)",
                                            storeIDs: Array(storeIDs.prefix(300))))
+    }
+}
+
+extension View {
+    /// active 일 때만 검색 바를 붙인다.
+    @ViewBuilder func searchableIf(_ active: Bool, text: Binding<String>) -> some View {
+        if active {
+            self.searchable(text: text, placement: .navigationBarDrawer(displayMode: .always),
+                            prompt: "Apple Music 검색")
+        } else {
+            self
+        }
     }
 }

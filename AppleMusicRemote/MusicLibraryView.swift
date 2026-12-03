@@ -2,30 +2,94 @@ import SwiftUI
 import UIKit
 import SACD30nKit
 
-/// 리모컨 모드의 최상위 화면: [Home] / [Now Playing] / [라이브러리] / [리모컨(SACD 30n)] 네 탭.
+/// 리모컨 최상위: Apple Music 과 동일한 하단 탭 [홈 · 새로운 음악 · 보관함 · 검색 · 리모콘].
+/// 재생 화면은 Apple Music 처럼 미니플레이어를 탭해 전체화면으로 펼친다.
 struct RemoteRootView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
 
     var body: some View {
         TabView(selection: $app.remoteTab) {
-            AppleMusicHomeView(app: app, net: net)
+            AppleMusicHomeView(app: app, net: net, mode: .home)
                 .tag(RemoteTab.home)
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem { Label("홈", systemImage: "house.fill") }
 
-            RemoteControlView(app: app, net: net)
-                .tag(RemoteTab.nowPlaying)
-                .tabItem { Label("Now Playing", systemImage: "play.circle.fill") }
+            AppleMusicHomeView(app: app, net: net, mode: .new)
+                .tag(RemoteTab.new)
+                .tabItem { Label("새로운 음악", systemImage: "square.grid.2x2.fill") }
 
             MusicLibraryView(app: app, net: net)
                 .tag(RemoteTab.library)
-                .tabItem { Label("라이브러리", systemImage: "music.note.list") }
+                .tabItem { Label("보관함", systemImage: "square.stack.fill") }
+
+            AppleMusicHomeView(app: app, net: net, mode: .search)
+                .tag(RemoteTab.search)
+                .tabItem { Label("검색", systemImage: "magnifyingglass") }
 
             // Marantz SACD 30n 리모컨 (github.com/mrnoh99/SACD30N, SACD30nKit)
-            // 아이패드에서는 위쪽 줄과 아래 탭 줄 자리를 비워 리모컨을 더 낮게 맞춘다.
             SACD30nRemoteView(wideInsets: EdgeInsets(top: 56, leading: 0, bottom: 64, trailing: 0))
                 .tag(RemoteTab.sacd)
-                .tabItem { Label("리모컨", systemImage: "av.remote") }
+                .tabItem { Label("리모콘", systemImage: "av.remote") }
+        }
+        // 미니플레이어 (탭 바 바로 위) — 탭하면 전체 재생 화면
+        .overlay(alignment: .bottom) {
+            MiniPlayerBar(app: app, net: net)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 50)
+        }
+        .sheet(isPresented: $app.showNowPlaying) {
+            RemoteControlView(app: app, net: net)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
+        }
+    }
+}
+
+/// Apple Music 스타일 미니플레이어 — 앨범아트 + 제목 + 재생/다음. 탭하면 전체 재생 화면.
+struct MiniPlayerBar: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+    @State private var art: UIImage?
+
+    private var hasTrack: Bool {
+        guard let np = app.nowPlaying else { return false }
+        return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
+    }
+    private var isPlaying: Bool { app.nowPlaying?.isPlaying ?? false }
+
+    var body: some View {
+        if hasTrack, let np = app.nowPlaying {
+            HStack(spacing: 10) {
+                Group {
+                    if let art { Image(uiImage: art).resizable().scaledToFill() }
+                    else { Color.white.opacity(0.08).overlay(Image(systemName: "music.note").font(.system(size: 14)).foregroundStyle(.secondary)) }
+                }
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                Text(np.title).font(.callout).foregroundStyle(.white).lineLimit(1)
+                Spacer(minLength: 0)
+
+                Button { app.sendCommand(.playPause) } label: {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3)
+                }
+                .buttonStyle(.plain).foregroundStyle(.white)
+                Button { app.sendCommand(.next) } label: {
+                    Image(systemName: "forward.fill").font(.title3)
+                }
+                .buttonStyle(.plain).foregroundStyle(.white)
+                .padding(.leading, 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .contentShape(Rectangle())
+            .onTapGesture { app.showNowPlaying = true }
+            .task(id: np.artworkJPEG) {
+                let d = np.artworkJPEG
+                art = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
+            }
         }
     }
 }

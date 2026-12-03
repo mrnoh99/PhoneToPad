@@ -13,8 +13,9 @@ enum DeviceRole: String {
 /// 리모컨 화면의 탭
 enum RemoteTab: Hashable {
     case home
-    case nowPlaying
-    case library
+    case new        // 새로운 음악
+    case library    // 보관함
+    case search
     /// Marantz SACD 30n 리모컨 (SACD30nKit)
     case sacd
 }
@@ -67,8 +68,10 @@ final class AppModel: ObservableObject {
     @Published var lyricsLoading = false
     private var lyricsKey: String?
 
-    /// 리모컨: 현재 선택된 탭 (Now Playing / 라이브러리)
-    @Published var remoteTab: RemoteTab = .nowPlaying
+    /// 리모컨: 현재 선택된 탭 (홈 / 새로운 음악 / 보관함 / 검색 / 리모콘)
+    @Published var remoteTab: RemoteTab = .home
+    /// 재생 화면(Now Playing)을 미니플레이어에서 펼쳐 전체화면으로 표시 중인지
+    @Published var showNowPlaying = false
     /// 리모컨: 플레이어에게 받은 라이브러리 목록 (요청별 캐시)
     @Published var libraryLists: [LibraryRequest: LibraryListMessage] = [:]
     /// 리모컨: 응답을 기다리는 요청
@@ -293,7 +296,8 @@ final class AppModel: ObservableObject {
         lyrics = nil
         lyricsKey = nil
         lyricsLoading = false
-        remoteTab = .nowPlaying
+        remoteTab = .home
+        showNowPlaying = false
         role = .unset
     }
 
@@ -395,7 +399,7 @@ final class AppModel: ObservableObject {
             guard let self, self.awaitingToken == token else { return }
             self.awaitingPlayback = false
         }
-        if showNowPlaying { withAnimation { remoteTab = .nowPlaying } }
+        if showNowPlaying { withAnimation { self.showNowPlaying = true } }
     }
 
     // MARK: - 플레이어 로컬 셔플/반복 토글 (PlayerView 용)
