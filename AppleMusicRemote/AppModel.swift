@@ -141,8 +141,35 @@ final class AppModel: ObservableObject {
         let savedSource = UserDefaults.standard.string(forKey: "musicSource") ?? MusicAppSource.music.rawValue
         musicSource = MusicAppSource(rawValue: savedSource) ?? .music
         music.preferredSource = musicSource
+        loadCachedPlaylistTree()
         wire()
         resumeNetworkingIfNeeded()
+    }
+
+    // MARK: - 플레이리스트 목록 디스크 캐시 (리모컨: 오프라인에서도 마지막 목록 표시)
+
+    /// 디스크에서 불러온 뒤 아직 플레이어에게 새로 받지 않은 요청 — 연결되면 다시 받아 갱신한다.
+    private var staleCachedRequests: Set<LibraryRequest> = []
+    private static var playlistCacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("playlistTree.cache.json")
+    }
+
+    private func loadCachedPlaylistTree() {
+        guard let url = Self.playlistCacheURL,
+              let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
+              list.request == .playlistTree, list.error == nil, !list.items.isEmpty else { return }
+        libraryLists[.playlistTree] = list
+        staleCachedRequests.insert(.playlistTree)
+    }
+
+    private func saveCachedPlaylistTree(_ list: LibraryListMessage) {
+        guard list.request == .playlistTree, list.error == nil, !list.items.isEmpty,
+              let url = Self.playlistCacheURL else { return }
+        DispatchQueue.global(qos: .utility).async {
+            if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+        }
     }
 
     /// 앱 재실행 시 저장된 역할이 있으면 Multipeer 탐색을 다시 켠다.
@@ -266,6 +293,8 @@ final class AppModel: ObservableObject {
         multipeer.onLibrary = { [weak self] list in
             guard let self else { return }
             self.libraryLists[list.request] = list
+            self.staleCachedRequests.remove(list.request)
+            self.saveCachedPlaylistTree(list)
             self.libraryLoading.remove(list.request)
             self.libraryLoadingTokens[list.request] = nil
             // '현재' 요청의 결과는 찾아낸 컬렉션 ID 로도 캐시해 상세 화면이 바로 쓰게 한다.
@@ -400,7 +429,7 @@ final class AppModel: ObservableObject {
     /// 라이브러리 목록을 요청한다. 이미 받아둔 목록이 있으면 force 일 때만 다시 요청.
     func requestLibrary(_ request: LibraryRequest, force: Bool = false) {
         guard multipeer.isConnected else { return }
-        if !force, libraryLists[request] != nil { return }
+        if !force, libraryLists[request] != nil, !staleCachedRequests.contains(request) { return }
         if libraryLoading.contains(request) { return }
         libraryLoading.insert(request)
         let token = UUID()

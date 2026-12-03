@@ -1,0 +1,228 @@
+import SwiftUI
+
+// 재생 대기열 화면 · 곡 ⋯ 메뉴 · 플레이리스트 선택 시트 (MusicLibraryView.swift 에서 분리)
+
+/// 재생 대기열 화면 (#5): 이 컬렉션의 수록곡을 큐처럼 보여주고 반복/셔플을 Apple Music 처럼 조작.
+/// iOS 공개 API 로는 시스템 재생 큐를 읽을 수 없어, "재생될 곡 목록" 을 큐로 보여준다.
+struct QueueView: View {
+    @ObservedObject var app: AppModel
+    let title: String
+    let items: [LibraryItem]
+    /// (곡 or nil=처음부터, 셔플) → 재생
+    let onPlay: (LibraryItem?, Bool?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) != 0 }
+    private var repeatMode: Int { app.nowPlaying?.repeatMode ?? 0 }
+    private var repeatLabel: String {
+        switch repeatMode { case 1: return "한 곡 반복"; case 2: return "전체 반복"; default: return "반복 안 함" }
+    }
+    private var repeatIcon: String { repeatMode == 1 ? "repeat.1" : "repeat" }
+
+    /// 이 앱이 관리하는 대기열에서 '지금 곡부터' 남은 항목. 현재 곡을 못 찾으면 전체.
+    private var managedRows: [QueueEntry] {
+        let entries = app.appQueue
+        guard !entries.isEmpty else { return [] }
+        let np = app.nowPlaying
+        let storeID = np?.storeID.map { MusicLibraryProvider.storePrefix + $0 }
+        if let idx = entries.firstIndex(where: { $0.id == np?.itemID || $0.id == storeID }) {
+            return Array(entries[idx...])
+        }
+        return entries
+    }
+    private func isCurrent(_ e: QueueEntry) -> Bool {
+        guard let np = app.nowPlaying else { return false }
+        return e.id == np.itemID || e.id == np.storeID.map { MusicLibraryProvider.storePrefix + $0 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // 반복 / 셔플 토글 (현재 재생에 바로 적용)
+                HStack(spacing: 12) {
+                    toggle(title: repeatLabel, icon: repeatIcon, on: repeatMode != 0) {
+                        app.sendCommand(.toggleRepeat)
+                    }
+                    toggle(title: "셔플", icon: "shuffle", on: shuffleOn) {
+                        app.sendCommand(.toggleShuffle)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+
+                Button {
+                    onPlay(nil, shuffleOn)
+                    dismiss()
+                } label: {
+                    Label(shuffleOn ? "셔플 재생" : "처음부터 재생",
+                          systemImage: shuffleOn ? "shuffle" : "play.fill")
+                        .font(.callout.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(app.themeAccent.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+                .disabled(items.isEmpty)
+
+                if !managedRows.isEmpty {
+                    List {
+                        Section {
+                            ForEach(managedRows) { e in
+                                LibraryRow(title: e.title, subtitle: e.artist,
+                                           leading: isCurrent(e) ? .playing : .icon("music.note"),
+                                           highlight: isCurrent(e) ? app.themeAccent : nil)
+                            }
+                        } header: {
+                            Text("재생 대기열 (\(managedRows.count)곡)")
+                        } footer: {
+                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
+                        }
+                    }
+                    .listStyle(.plain)
+                } else if items.isEmpty {
+                    LibraryPlaceholder(icon: "music.note.list", text: "대기열이 비어 있습니다.")
+                } else {
+                    List {
+                        Section("다음 재생 (\(items.count)곡)") {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                HStack(spacing: 0) {
+                                    Button {
+                                        onPlay(item, shuffleOn)
+                                        dismiss()
+                                    } label: {
+                                        LibraryRow(title: item.title, subtitle: item.subtitle,
+                                                   duration: item.duration,
+                                                   leading: .number(item.number ?? index + 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                    TrackMenu(app: app, item: item)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
+            }
+            .onAppear { app.sendCommand(.requestQueue) }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func toggle(title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title).font(.footnote.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background((on ? app.themeAccent.opacity(0.9) : Color.white.opacity(0.08)),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(on ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 곡 행 오른쪽의 ⋯ 메뉴 (Apple Music 처럼): 재생 큐에 추가 / 플레이리스트에 추가 / 앨범으로 이동
+struct TrackMenu: View {
+    @ObservedObject var app: AppModel
+    let item: LibraryItem
+    @State private var showPlaylistPicker = false
+
+    var body: some View {
+        Menu {
+            Button {
+                app.enqueue(itemID: item.id, title: item.title, next: true)
+            } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button {
+                app.enqueue(itemID: item.id, title: item.title, next: false)
+            } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+
+            Divider()
+            Button {
+                app.requestLibrary(.playlistTree)   // 목록이 없으면 받아 둔다
+                showPlaylistPicker = true
+            } label: { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
+
+            if let albumID = item.albumID {
+                Button {
+                    app.pendingAlbumNav = LibraryCollectionRef(
+                        category: .albums, id: albumID,
+                        title: item.albumTitle ?? "앨범", subtitle: item.subtitle)
+                } label: { Label("앨범으로 이동", systemImage: "square.stack") }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .accessibilityLabel("\(item.title) 메뉴")
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showPlaylistPicker) {
+            PlaylistPickerSheet(app: app, song: item)
+        }
+    }
+}
+
+/// "플레이리스트에 추가" 대상 선택 시트 — 사용자 플레이리스트 목록(폴더 제외).
+struct PlaylistPickerSheet: View {
+    @ObservedObject var app: AppModel
+    let song: LibraryItem
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var playlists: [LibraryItem] {
+        let items = app.libraryLists[.playlistTree]?.items ?? []
+        let nonFolder = items.filter { $0.isFolder != true }
+        let q = searchText.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return nonFolder }
+        return nonFolder.filter { $0.title.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if app.libraryLists[.playlistTree] == nil {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("플레이리스트 목록을 받아오는 중…")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if playlists.isEmpty {
+                    LibraryPlaceholder(icon: "music.note.list",
+                                       text: searchText.isEmpty ? "플레이리스트가 없습니다." : "검색 결과가 없습니다.")
+                } else {
+                    List(playlists) { pl in
+                        Button {
+                            app.addToPlaylist(itemID: song.id, playlistID: pl.id,
+                                              songTitle: song.title, playlistTitle: pl.title)
+                            dismiss()
+                        } label: {
+                            LibraryRow(title: pl.title, subtitle: pl.subtitle,
+                                       leading: .thumb(id: pl.id, store: app.thumbs, placeholder: "music.note.list"))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("플레이리스트에 추가")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "플레이리스트 검색")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

@@ -1,0 +1,216 @@
+import SwiftUI
+import UIKit
+
+// 보관함 공용 구성 요소: 로딩 상태 · 빈 화면 · 목록 행 · 썸네일 (MusicLibraryView.swift 에서 분리)
+
+// MARK: - 공용 구성 요소
+
+/// 요청한 목록의 상태(연결 대기 / 로딩 / 에러 / 완료)를 처리하고, 완료되면 content 를 그린다.
+/// 화면이 보일 때와 (재)연결될 때 자동으로 요청한다.
+struct LibraryLoadState<Content: View>: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+    let request: LibraryRequest
+    @ViewBuilder let content: (LibraryListMessage) -> Content
+
+    var body: some View {
+        Group {
+            if let list = app.libraryLists[request] {
+                VStack(spacing: 0) {
+                    if !net.isConnected {
+                        Label("오프라인 — 마지막으로 받은 목록입니다", systemImage: "wifi.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(Color.white.opacity(0.05))
+                    } else if list.playerBuild != AppInfo.build {
+                        BuildMismatchBanner(playerBuild: list.playerBuild)
+                    }
+                    if let err = list.error {
+                        LibraryPlaceholder(icon: "exclamationmark.triangle", text: err, detail: list.detail) {
+                            app.requestLibrary(request, force: true)
+                        }
+                    } else if list.items.isEmpty, request.current == true || list.playerBuild == nil {
+                        LibraryPlaceholder(icon: "music.note", text: "목록이 비어 있습니다.", detail: list.detail) {
+                            app.requestLibrary(request, force: true)
+                        }
+                    } else {
+                        content(list)
+                    }
+                }
+            } else if !net.isConnected {
+                LibraryPlaceholder(icon: "ipad", text: "아이패드(플레이어) 연결을 기다리는 중")
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("목록을 받아오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                    if !app.libraryLoading.contains(request) {
+                        Button("다시 시도") { app.requestLibrary(request, force: true) }
+                            .font(.footnote)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { app.requestLibrary(request) }
+        .onChange(of: request) { _, newValue in app.requestLibrary(newValue) }
+        .onChange(of: net.isConnected) { _, connected in
+            if connected { app.requestLibrary(request) }
+        }
+    }
+}
+
+struct LibraryPlaceholder: View {
+    let icon: String
+    let text: String
+    /// 실패 원인 진단(플레이어가 보내온 단계별 기록)
+    var detail: String? = nil
+    var retry: (() -> Void)? = nil
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 36, weight: .thin)).foregroundStyle(.secondary)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if let retry {
+                    Button("다시 시도", action: retry).font(.footnote)
+                }
+                if let d = detail, !d.isEmpty {
+                    Text(d)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .textSelection(.enabled)
+                        .padding(.top, 8)
+                }
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 플레이어(아이패드)와 리모컨의 build 가 다를 때 경고
+struct BuildMismatchBanner: View {
+    let playerBuild: String?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text("아이패드 앱 build \(playerBuild ?? "3 이하") · 이 기기 build \(AppInfo.build)\n"
+                 + "두 기기 모두 같은 build 로 다시 설치해야 앨범 목차 등이 동작합니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+}
+
+/// 목록 한 줄
+struct LibraryRow: View {
+    enum Leading {
+        case icon(String)
+        case number(Int)
+        case playing
+        case art(Data?)
+        /// 화면에 보일 때 플레이어에 요청해 받는 썸네일(placeholder: 없을 때 아이콘)
+        case thumb(id: String, store: ThumbStore, placeholder: String)
+    }
+
+    let title: String
+    var subtitle: String? = nil
+    var duration: Double? = nil
+    var leading: Leading
+    var highlight: Color? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            leadingView
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.callout.weight(highlight == nil ? .regular : .semibold))
+                    .foregroundStyle(highlight ?? .white)
+                    .lineLimit(1)
+                if let s = subtitle, !s.isEmpty {
+                    Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            if let d = duration {
+                Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var leadingView: some View {
+        switch leading {
+        case .icon(let name):
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.white.opacity(0.06))
+                .frame(width: 40, height: 40)
+                .overlay(Image(systemName: name).font(.system(size: 16)).foregroundStyle(.secondary))
+        case .number(let n):
+            Text("\(n)")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .trailing)
+        case .playing:
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(highlight ?? .white)
+                .frame(width: 28, alignment: .trailing)
+        case .art(let data):
+            LibraryThumb(data: data)
+        case .thumb(let id, let store, let placeholder):
+            LazyLibraryThumb(id: id, store: store, placeholder: placeholder)
+        }
+    }
+}
+
+/// 지연 로딩 썸네일 — 행이 나타나면 요청하고, 도착하면 이 행만 갱신된다.
+struct LazyLibraryThumb: View {
+    let id: String
+    @ObservedObject var store: ThumbStore
+    let placeholder: String
+    var body: some View {
+        LibraryThumb(data: store.data(for: id), placeholder: placeholder)
+            .onAppear { store.request(id) }
+    }
+}
+
+/// 목록 썸네일 — 아트 데이터가 바뀔 때만 1회 디코드
+struct LibraryThumb: View {
+    let data: Data?
+    var placeholder: String = "music.note"
+    @State private var img: UIImage?
+    var body: some View {
+        Group {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                Color.white.opacity(0.06)
+                    .overlay(Image(systemName: placeholder).font(.system(size: 16)).foregroundStyle(.secondary))
+            }
+        }
+        .frame(width: 40, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .task(id: data) {
+            let d = data
+            img = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
+        }
+    }
+}
