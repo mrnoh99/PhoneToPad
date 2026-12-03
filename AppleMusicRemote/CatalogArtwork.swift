@@ -187,6 +187,7 @@ final class CatalogArtworkFetcher {
             if let d = song.releaseDate { info.releaseDate = dateFormatter.string(from: d) }
             info.isExplicit = (song.contentRating == .explicit)
             info.isrc = song.isrc
+            info.audioVariants = song.audioVariants?.map { String(describing: $0) }
             info.appleMusicURL = song.url?.absoluteString
 
             var art: Data?

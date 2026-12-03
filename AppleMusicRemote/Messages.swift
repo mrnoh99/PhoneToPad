@@ -216,6 +216,29 @@ struct CatalogInfo: Codable, Equatable {
     var isExplicit: Bool? = nil
     var isrc: String? = nil
     var appleMusicURL: String? = nil
+    /// MusicKit 이 알려 주는 제공 음질(예: 무손실·하이레스·Dolby Atmos). 사람이 읽는 문구는 qualityText.
+    var audioVariants: [String]? = nil
+}
+
+extension CatalogInfo {
+    /// 제공 음질을 한국어로 요약. 값이 없으면 nil.
+    var qualityText: String? {
+        guard let v = audioVariants, !v.isEmpty else { return nil }
+        var out: [String] = []
+        for raw in v {
+            let s = raw.lowercased()
+            let label: String
+            if s.contains("hires") || s.contains("highres") { label = "하이레스 무손실" }
+            else if s.contains("lossless") { label = "무손실" }
+            else if s.contains("atmos") { label = "Dolby Atmos" }
+            else if s.contains("spatial") { label = "공간 음향" }
+            else if s.contains("dolby") { label = "Dolby Audio" }
+            else if s.contains("lossy") { label = "AAC" }
+            else { label = raw }
+            if !out.contains(label) { out.append(label) }
+        }
+        return out.joined(separator: " · ")
+    }
 }
 
 /// 재생 진행 위치 (자주 전송되는 가벼운 패킷 — 앨범아트 미포함)

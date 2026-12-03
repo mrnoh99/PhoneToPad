@@ -75,7 +75,7 @@ final class AppModel: ObservableObject {
     var themeAccent: Color { isClassical ? Self.classicalAccent : accent }
     /// 리모컨 측 진행 위치(플레이어가 1초마다 보내옴) + 받은 시각(로컬 보간용)
     @Published var playback: PlaybackPosition?
-    private var playbackReceivedAt = Date()
+    var playbackReceivedAt = Date()
 
     /// 리모컨: 현재 곡 가사 (없으면 nil) / 조회 중 여부
     @Published var lyrics: Lyrics?
@@ -98,7 +98,7 @@ final class AppModel: ObservableObject {
     private var awaitingToken: UUID?
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
-    private var enqueueToastToken: UUID?
+    var enqueueToastToken: UUID?
     /// 플레이어: 해시 → 앨범아트 (리모컨이 요청하면 돌려준다)
     private let wireArtwork = BoundedCache<String, Data>(capacity: 30)
     /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
@@ -107,13 +107,13 @@ final class AppModel: ObservableObject {
     /// 플레이어: 이 시각까지는 볼륨 반영 후 곡 정보 에코를 생략(드래그 중간값)
     private var volumeQuietUntil = Date.distantPast
     /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
-    private var optimisticPlayUntil = Date.distantPast
-    private var optimisticPlaying = false
-    private var lastNowPlayingAt = Date.distantPast
+    var optimisticPlayUntil = Date.distantPast
+    var optimisticPlaying = false
+    var lastNowPlayingAt = Date.distantPast
     /// 리모컨: 목록 썸네일 지연 로딩
     let thumbs = ThumbStore()
     /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
-    @Published private(set) var customOrders: [String: [String]] = {
+    @Published var customOrders: [String: [String]] = {
         guard let d = UserDefaults.standard.data(forKey: "customOrders"),
               let v = try? JSONDecoder().decode([String: [String]].self, from: d) else { return [:] }
         return v
@@ -415,7 +415,11 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - 리모컨 → 명령 전송
+    private static let userCommands: Set<RemoteCommand> =
+        [.play, .pause, .playPause, .next, .prev, .toggleRepeat, .toggleShuffle]
     func sendCommand(_ c: RemoteCommand) {
+        // 연결이 없으면 조용히 사라지지 않고 바로 알린다(재생·이동·반복·셔플 같은 사용자 조작만)
+        if Self.userCommands.contains(c), !requireConnection() { return }
         multipeer.send(Packet(command: CommandMessage(command: c, volume: nil),
                               nowPlaying: nil))
     }
@@ -515,135 +519,6 @@ final class AppModel: ObservableObject {
             self.awaitingPlayback = false
         }
         if showNowPlaying { withAnimation { self.showNowPlaying = true } }
-    }
-
-    // MARK: - 리모컨 낙관적 갱신 (응답을 기다리지 않고 화면부터 바꾼다)
-
-    /// 재생/일시정지: 화면·진행바를 즉시 바꾸고 명령 전송. 플레이어의 실제 상태가 곧 와서 확정한다.
-    func sendPlayPause() {
-        if var np = nowPlaying {
-            let elapsed = currentElapsed()
-            np.isPlaying.toggle()
-            nowPlaying = np
-            optimisticPlaying = np.isPlaying
-            optimisticPlayUntil = Date().addingTimeInterval(0.8)
-            if var p = playback {
-                p.elapsed = elapsed
-                p.isPlaying = np.isPlaying
-                playback = p
-                playbackReceivedAt = Date()
-            }
-        }
-        sendCommand(.playPause)
-        scheduleResyncIfSilent()
-    }
-
-    /// 셔플 토글 (끔 ↔ 켬)
-    func toggleRemoteShuffle() {
-        if var np = nowPlaying {
-            np.shuffleMode = (np.shuffleMode ?? 0) == 0 ? 1 : 0
-            nowPlaying = np
-        }
-        sendCommand(.toggleShuffle)
-        scheduleResyncIfSilent()
-    }
-
-    /// 반복 토글 (없음 → 전체 → 한 곡 → 없음). 코드: 0 없음, 1 한 곡, 2 전체
-    func toggleRemoteRepeat() {
-        if var np = nowPlaying {
-            switch np.repeatMode ?? 0 {
-            case 0: np.repeatMode = 2
-            case 2: np.repeatMode = 1
-            default: np.repeatMode = 0
-            }
-            nowPlaying = np
-        }
-        sendCommand(.toggleRepeat)
-        scheduleResyncIfSilent()
-    }
-
-    /// 낙관적 갱신 뒤 플레이어 응답이 한동안 없으면(명령 유실 등) 실제 상태를 다시 받아 온다.
-    private func scheduleResyncIfSilent() {
-        let sentAt = Date()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-            guard let self, self.multipeer.isConnected, self.lastNowPlayingAt < sentAt else { return }
-            self.sendCommand(.syncNowPlaying)
-        }
-    }
-
-    /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
-    func enqueue(itemID: String, title: String?, artist: String? = nil, next: Bool) {
-        let req = EnqueueRequest(itemID: itemID, title: title, artist: artist)
-        multipeer.send(Packet(command: CommandMessage(command: next ? .enqueueNext : .enqueueLater,
-                                                      enqueue: req)))
-    }
-
-    /// 리모컨: 곡을 플레이리스트에 추가. 결과 토스트는 ack 로.
-    func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?) {
-        let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID,
-                                       songTitle: songTitle, playlistTitle: playlistTitle)
-        multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
-    }
-
-    /// 플레이어의 명령 처리 결과 → 토스트(실패는 사유와 함께)
-    private func handleAck(_ ack: AckMessage) {
-        let name = ack.title ?? ""
-        guard ack.ok else {
-            showToast("⚠️ 실패" + (ack.message.map { ": \($0)" } ?? ""))
-            return
-        }
-        switch ack.command {
-        case .enqueueNext:   showToast("다음에 재생: \(name)")
-        case .enqueueLater:  showToast("맨 뒤에 추가: \(name)")
-        case .addToPlaylist: showToast("플레이리스트에 추가: \(name)")
-        default: break
-        }
-    }
-
-    /// 플레이어: 앱이 관리하는 대기열을 리모컨에 전송
-    private func sendQueue() {
-        guard role == .player else { return }
-        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue)))
-    }
-
-    // MARK: - 내 순서 (플레이리스트/앨범 곡 순서)
-
-    func orderKey(_ category: LibraryCategory, _ id: String) -> String { "\(category.rawValue):\(id)" }
-
-    /// 저장된 내 순서를 적용한 목록(새로 생긴 곡은 뒤에, 사라진 곡은 무시)
-    func ordered(_ items: [LibraryItem], key: String) -> [LibraryItem] {
-        guard let order = customOrders[key], !order.isEmpty else { return items }
-        var pos: [String: Int] = [:]
-        for (i, id) in order.enumerated() where pos[id] == nil { pos[id] = i }
-        return items.enumerated().sorted { a, b in
-            let pa = pos[a.element.id] ?? Int.max
-            let pb = pos[b.element.id] ?? Int.max
-            return pa != pb ? pa < pb : a.offset < b.offset
-        }.map { $0.element }
-    }
-
-    func setOrder(_ ids: [String], key: String) {
-        customOrders[key] = ids
-        persistOrders()
-    }
-
-    func resetOrder(key: String) {
-        customOrders[key] = nil
-        persistOrders()
-    }
-
-    private func persistOrders() {
-        if let d = try? JSONEncoder().encode(customOrders) { UserDefaults.standard.set(d, forKey: "customOrders") }
-    }
-
-    /// 짧은 확인 토스트 표시
-    private func showToast(_ text: String) {
-        enqueueToast = text
-        let token = UUID(); enqueueToastToken = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, self.enqueueToastToken == token else { return }
-            self.enqueueToast = nil
-        }
     }
 
     // MARK: - 플레이어 로컬 셔플/반복 토글 (PlayerView 용)

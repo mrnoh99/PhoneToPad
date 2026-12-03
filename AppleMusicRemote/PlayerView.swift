@@ -79,6 +79,7 @@ struct PlayerView: View {
             ProgressBar(app: app, accent: .white).opacity(app.playback != nil ? 1 : 0)
             transport(playIcon: playIcon, sideIcon: sideIcon)
             volumeRow
+            NextUpRow(app: app)
             bottomRow
             Spacer(minLength: 0)
         }
@@ -102,6 +103,7 @@ struct PlayerView: View {
                 ProgressBar(app: app, accent: .white).opacity(app.playback != nil ? 1 : 0)
                 transport(playIcon: 58, sideIcon: 36)
                 volumeRow
+                NextUpRow(app: app)
                 bottomRow
                 Spacer(minLength: 0)
             }

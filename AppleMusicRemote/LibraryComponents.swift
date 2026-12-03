@@ -214,3 +214,24 @@ struct LibraryThumb: View {
         }
     }
 }
+
+/// "다음 곡" 한 줄 미리보기 — 이 앱이 관리하는 재생 대기열 기준(Music 앱에서 직접 바꾼 큐는 반영되지 않음).
+struct NextUpRow: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        if let next = app.nextQueueEntry {
+            HStack(spacing: 8) {
+                Text("다음 곡")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+                Text([next.title, next.artist ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+}

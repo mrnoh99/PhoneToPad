@@ -94,6 +94,7 @@ struct RemoteControlView: View {
                 .opacity(app.playback != nil ? 1 : 0)
             transport(playIcon: playIcon, sideIcon: sideIcon)
             volumeRow
+            NextUpRow(app: app)
             bottomRow
             Spacer(minLength: 0)
         }
@@ -118,6 +119,7 @@ struct RemoteControlView: View {
                     .opacity(app.playback != nil ? 1 : 0)
                 transport(playIcon: 60, sideIcon: 38)
                 volumeRow
+                NextUpRow(app: app)
                 bottomRow
                 Spacer(minLength: 0)
             }
@@ -502,6 +504,7 @@ struct CatalogInfoView: View {
                         if let m = movementText { row("악장", m) }
                         if let v = info.composerName, !v.isEmpty { row("작곡", v) }
                         if let g = info.genres, !g.isEmpty { row("장르", g.joined(separator: ", ")) }
+                        if let q = info.qualityText { row("제공 음질", q) }
                         if let v = info.albumTitle, !v.isEmpty { row("앨범", v) }
                         if let t = trackText { row("트랙", t) }
                         if let d = info.durationSeconds, d > 0 { row("길이", timeString(d)) }
