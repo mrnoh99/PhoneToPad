@@ -9,6 +9,7 @@ struct RemoteControlView: View {
 
     @State private var volume: Float = 0.5
     @State private var draggingVolume = false
+    @State private var lastVolumeSend = Date.distantPast
     /// 탭 직후 재생/일시정지 아이콘을 바로 바꾸기 위한 낙관적 상태
     @State private var playOverride: Bool?
     @State private var showLyrics = false
@@ -165,10 +166,10 @@ struct RemoteControlView: View {
             }
             Spacer(minLength: 0)
             Menu {
-                Button { app.sendCommand(.toggleShuffle) } label: {
+                Button { app.toggleRemoteShuffle() } label: {
                     Label(shuffleOn ? "셔플 끄기" : "셔플 켜기", systemImage: "shuffle")
                 }
-                Button { app.sendCommand(.toggleRepeat) } label: {
+                Button { app.toggleRemoteRepeat() } label: {
                     Label(repeatLabel, systemImage: repeatMode == 1 ? "repeat.1" : "repeat")
                 }
                 Divider()
@@ -201,7 +202,7 @@ struct RemoteControlView: View {
             Spacer(minLength: 0)
             transportButton(isPlaying ? "pause.fill" : "play.fill", size: playIcon) {
                 playOverride = !isPlaying
-                app.sendCommand(.playPause)
+                app.sendPlayPause()
             }
             Spacer(minLength: 0)
             transportButton("forward.fill", size: sideIcon) { app.sendCommand(.next) }
@@ -226,9 +227,15 @@ struct RemoteControlView: View {
             Image(systemName: "speaker.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
             AccentSlider(value: $volume, accent: .white) { editing in
                 draggingVolume = editing
-                if !editing { app.sendVolume(volume) }
+                if !editing { app.sendVolume(volume, final: true) }
             }
             Image(systemName: "speaker.wave.3.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
+        }
+        // 드래그 중에도 초당 약 16회까지 중간값을 보내 소리가 따라오게 한다(손을 떼면 최종값 1회 확정)
+        .onChange(of: volume) { _, v in
+            guard draggingVolume, Date().timeIntervalSince(lastVolumeSend) >= 0.06 else { return }
+            lastVolumeSend = Date()
+            app.sendVolume(v, final: false)
         }
         .disabled(!net.isConnected)
         .opacity(net.isConnected ? 1 : 0.4)
@@ -271,6 +278,10 @@ struct RemoteControlView: View {
             }
             if net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
+            }
+            if net.isConnected, !net.netSummaryLines.isEmpty {
+                Divider()
+                ForEach(net.netSummaryLines, id: \.self) { Text($0) }
             }
             Divider()
             Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }

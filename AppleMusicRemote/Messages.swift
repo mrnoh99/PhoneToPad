@@ -32,6 +32,8 @@ struct CommandMessage: Codable {
     var enqueue: EnqueueRequest? = nil      // enqueueNext/enqueueLater 일 때만 사용
     var addToPlaylist: AddToPlaylistRequest? = nil  // addToPlaylist 일 때만 사용
     var thumbIDs: [String]? = nil           // requestThumbs 일 때만 사용
+    /// setVolume 일 때: true 면 드래그 중간값 — 플레이어가 곡 정보를 다시 보내지(에코) 않는다.
+    var quiet: Bool? = nil
 }
 
 /// 플레이어 → 리모컨: 명령 처리 결과(성공/실패). 리모컨 토스트가 '성공 가정'이 되지 않도록.
@@ -222,6 +224,25 @@ struct Packet: Codable {
     var ack: AckMessage? = nil
     var thumbs: [ThumbEntry]? = nil
     var queue: QueueMessage? = nil
+    /// 지연 측정: 리모컨이 보낸 시각(CFAbsoluteTime)을 플레이어가 그대로 pong 으로 돌려준다.
+    var ping: Double? = nil
+    var pong: Double? = nil
+}
+
+extension Packet {
+    /// 통신 통계용 종류 이름
+    var kind: String {
+        if let c = command { return "cmd:\(c.command.rawValue)" }
+        if nowPlaying != nil { return "nowPlaying" }
+        if position != nil { return "position" }
+        if library != nil { return "library" }
+        if ack != nil { return "ack" }
+        if thumbs != nil { return "thumbs" }
+        if queue != nil { return "queue" }
+        if ping != nil { return "ping" }
+        if pong != nil { return "pong" }
+        return "other"
+    }
 }
 
 extension AudioOutputInfo {

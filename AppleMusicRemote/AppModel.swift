@@ -98,6 +98,12 @@ final class AppModel: ObservableObject {
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
     private var enqueueToastToken: UUID?
+    /// 플레이어: 이 시각까지는 볼륨 반영 후 곡 정보 에코를 생략(드래그 중간값)
+    private var volumeQuietUntil = Date.distantPast
+    /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
+    private var optimisticPlayUntil = Date.distantPast
+    private var optimisticPlaying = false
+    private var lastNowPlayingAt = Date.distantPast
     /// 리모컨: 목록 썸네일 지연 로딩
     let thumbs = ThumbStore()
     /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
@@ -280,6 +286,9 @@ final class AppModel: ObservableObject {
         multipeer.onNowPlaying = { [weak self] np in
             DispatchQueue.main.async {
                 guard let self else { return }
+                var np = np
+                if Date() < self.optimisticPlayUntil { np.isPlaying = self.optimisticPlaying }
+                self.lastNowPlayingAt = Date()
                 self.nowPlaying = np
                 self.updateAccent(from: np.artworkJPEG)
                 self.updateLyrics(for: np)
@@ -291,8 +300,11 @@ final class AppModel: ObservableObject {
         // 리모컨: 진행 위치 수신 → 보간용 기준값 저장
         multipeer.onPosition = { [weak self] pos in
             DispatchQueue.main.async {
-                self?.playback = pos
-                self?.playbackReceivedAt = Date()
+                guard let self else { return }
+                var pos = pos
+                if Date() < self.optimisticPlayUntil { pos.isPlaying = self.optimisticPlaying }
+                self.playback = pos
+                self.playbackReceivedAt = Date()
             }
         }
         // 리모컨: 라이브러리 목록 수신
@@ -323,7 +335,8 @@ final class AppModel: ObservableObject {
         }
         // 볼륨이 실제 반영된 뒤에야 정확한 값을 다시 전송
         volume.onVolumeApplied = { [weak self] in
-            self?.music.publishSoon()
+            guard let self, Date() >= self.volumeQuietUntil else { return }
+            self.music.publishSoon()
         }
         // 연결 상태 변화(플레이어 측): 연결되면 곡정보 갱신 + 진행위치 송신 시작
         multipeer.$isConnected
@@ -380,8 +393,10 @@ final class AppModel: ObservableObject {
                               nowPlaying: nil))
     }
 
-    func sendVolume(_ v: Float) {
-        multipeer.send(Packet(command: CommandMessage(command: .setVolume, volume: v)))
+    /// final == false: 드래그 중간값(unreliable, 에코 없음). true: 손을 뗀 최종값(reliable, 정확한 상태 에코).
+    func sendVolume(_ v: Float, final: Bool = true) {
+        multipeer.send(Packet(command: CommandMessage(command: .setVolume, volume: v, quiet: final ? nil : true)),
+                       reliable: final)
     }
 
     /// 진행바 드래그 → 구간 이동. 플레이어는 로컬에서 직접 이동, 리모컨은 명령 전송.
@@ -473,6 +488,60 @@ final class AppModel: ObservableObject {
             self.awaitingPlayback = false
         }
         if showNowPlaying { withAnimation { self.showNowPlaying = true } }
+    }
+
+    // MARK: - 리모컨 낙관적 갱신 (응답을 기다리지 않고 화면부터 바꾼다)
+
+    /// 재생/일시정지: 화면·진행바를 즉시 바꾸고 명령 전송. 플레이어의 실제 상태가 곧 와서 확정한다.
+    func sendPlayPause() {
+        if var np = nowPlaying {
+            let elapsed = currentElapsed()
+            np.isPlaying.toggle()
+            nowPlaying = np
+            optimisticPlaying = np.isPlaying
+            optimisticPlayUntil = Date().addingTimeInterval(0.8)
+            if var p = playback {
+                p.elapsed = elapsed
+                p.isPlaying = np.isPlaying
+                playback = p
+                playbackReceivedAt = Date()
+            }
+        }
+        sendCommand(.playPause)
+        scheduleResyncIfSilent()
+    }
+
+    /// 셔플 토글 (끔 ↔ 켬)
+    func toggleRemoteShuffle() {
+        if var np = nowPlaying {
+            np.shuffleMode = (np.shuffleMode ?? 0) == 0 ? 1 : 0
+            nowPlaying = np
+        }
+        sendCommand(.toggleShuffle)
+        scheduleResyncIfSilent()
+    }
+
+    /// 반복 토글 (없음 → 전체 → 한 곡 → 없음). 코드: 0 없음, 1 한 곡, 2 전체
+    func toggleRemoteRepeat() {
+        if var np = nowPlaying {
+            switch np.repeatMode ?? 0 {
+            case 0: np.repeatMode = 2
+            case 2: np.repeatMode = 1
+            default: np.repeatMode = 0
+            }
+            nowPlaying = np
+        }
+        sendCommand(.toggleRepeat)
+        scheduleResyncIfSilent()
+    }
+
+    /// 낙관적 갱신 뒤 플레이어 응답이 한동안 없으면(명령 유실 등) 실제 상태를 다시 받아 온다.
+    private func scheduleResyncIfSilent() {
+        let sentAt = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            guard let self, self.multipeer.isConnected, self.lastNowPlayingAt < sentAt else { return }
+            self.sendCommand(.syncNowPlaying)
+        }
     }
 
     /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
@@ -583,6 +652,8 @@ final class AppModel: ObservableObject {
         case .volumeUp:   volume.changeVolume(by: 0.0625)
         case .volumeDown: volume.changeVolume(by: -0.0625)
         case .setVolume:
+            // 드래그 중간값은 곡 정보(앨범아트 포함) 에코를 잠시 막고, 최종값은 정상 에코
+            volumeQuietUntil = cmd.quiet == true ? Date().addingTimeInterval(0.4) : .distantPast
             if let v = cmd.volume { volume.setVolume(v) }
         case .syncNowPlaying:
             music.invalidateAndRefresh()
@@ -668,7 +739,7 @@ final class AppModel: ObservableObject {
         playbackReceivedAt = Date()
         // 리모컨이 연결돼 있으면 함께 전송
         if multipeer.isConnected {
-            multipeer.send(Packet(position: pos))
+            multipeer.send(Packet(position: pos), reliable: false)
         }
     }
 

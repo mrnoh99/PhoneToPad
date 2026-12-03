@@ -41,10 +41,10 @@ struct QueueView: View {
                 // 반복 / 셔플 토글 (현재 재생에 바로 적용)
                 HStack(spacing: 12) {
                     toggle(title: repeatLabel, icon: repeatIcon, on: repeatMode != 0) {
-                        app.sendCommand(.toggleRepeat)
+                        app.toggleRemoteRepeat()
                     }
                     toggle(title: "셔플", icon: "shuffle", on: shuffleOn) {
-                        app.sendCommand(.toggleShuffle)
+                        app.toggleRemoteShuffle()
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)

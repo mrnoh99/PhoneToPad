@@ -84,6 +84,10 @@ struct AppleMusicHomeView: View {
                         } else {
                             Text(net.statusDetail)
                         }
+                        if net.isConnected, !net.netSummaryLines.isEmpty {
+                            Divider()
+                            ForEach(net.netSummaryLines, id: \.self) { Text($0) }
+                        }
                         Divider()
                         Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
                         Button(role: .destructive) { app.resetRole() } label: {

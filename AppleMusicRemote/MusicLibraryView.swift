@@ -81,7 +81,7 @@ struct MiniPlayerBar: View {
                 Text(np.title).font(.callout).foregroundStyle(.white).lineLimit(1)
                 Spacer(minLength: 0)
 
-                Button { app.sendCommand(.playPause) } label: {
+                Button { app.sendPlayPause() } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3)
                 }
                 .buttonStyle(.plain).foregroundStyle(.white)

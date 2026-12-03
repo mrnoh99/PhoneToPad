@@ -17,6 +17,10 @@ final class MultipeerService: NSObject, ObservableObject {
     @Published var statusDetail: String = "대기 중"
     @Published var startFailed: Bool = false
     @Published var nearbyMatchCount: Int = 0
+    /// 리모컨: 마지막 왕복 지연(ms). 플레이어의 메인 스레드 처리 시간까지 포함한다.
+    @Published var rttMs: Double?
+    /// 지연·트래픽 요약(메뉴 표시용)
+    @Published var netSummaryLines: [String] = []
 
     private var discoveredMatches = Set<MCPeerID>()
     /// 초대를 보냈거나 핸드셰이크 중인 피어 (중복 초대·탐색 재시작으로 인한 크래시 방지)
@@ -146,15 +150,88 @@ final class MultipeerService: NSObject, ObservableObject {
         }
     }
 
-    func send(_ packet: Packet) {
+    /// reliable == false 는 '최신값만 의미 있는' 작은 패킷(진행 위치·볼륨 중간값·핑)용.
+    /// 유실돼도 곧 다음 값이 오므로, 재전송 대기로 뒤따르는 명령이 막히지 않는다.
+    func send(_ packet: Packet, reliable: Bool = true) {
         runOnMain {
             guard !self.session.connectedPeers.isEmpty else { return }
             do {
                 let data = try JSONEncoder().encode(packet)
-                try self.session.send(data, toPeers: self.session.connectedPeers, with: .reliable)
+                try self.session.send(data, toPeers: self.session.connectedPeers,
+                                      with: reliable ? .reliable : .unreliable)
+                Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
             } catch {
                 print("[MP] send 실패: \(error)")
             }
+        }
+    }
+
+    // MARK: - 통신 측정 (지연 · 트래픽)
+
+    private struct Stat { var count = 0; var bytes = 0; var maxBytes = 0 }
+    private var outStats: [String: Stat] = [:]
+    private var inStats: [String: Stat] = [:]
+    private var statsWindowStart = Date()
+    private var rttSamples: [Double] = []
+    private var pingTimer: Timer?
+
+    private static func record(_ stats: inout [String: Stat], kind: String, bytes: Int) {
+        var s = stats[kind] ?? Stat()
+        s.count += 1; s.bytes += bytes; s.maxBytes = max(s.maxBytes, bytes)
+        stats[kind] = s
+    }
+
+    /// 리모컨만 2초마다 핑을 보낸다(unreliable). 플레이어는 받는 즉시 pong 으로 돌려준다.
+    private func startPingIfNeeded() {
+        guard myRole == .remote, pingTimer == nil else { return }
+        let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let self, self.isConnected else { return }
+            self.send(Packet(ping: CFAbsoluteTimeGetCurrent()), reliable: false)
+        }
+        RunLoop.main.add(t, forMode: .common)
+        pingTimer = t
+    }
+
+    private func stopPing() {
+        pingTimer?.invalidate()
+        pingTimer = nil
+        rttMs = nil
+        rttSamples.removeAll()
+        netSummaryLines = []
+    }
+
+    private func handlePong(_ sent: Double) {
+        let ms = (CFAbsoluteTimeGetCurrent() - sent) * 1000
+        guard ms >= 0, ms < 10_000 else { return }
+        rttMs = ms
+        rttSamples.append(ms)
+        if rttSamples.count > 15 { rttSamples.removeFirst() }
+        refreshSummary()
+    }
+
+    private func refreshSummary() {
+        let elapsed = max(1, Date().timeIntervalSince(statsWindowStart))
+        let avg = rttSamples.reduce(0, +) / Double(max(1, rttSamples.count))
+        let worst = rttSamples.max() ?? 0
+        func kb(_ b: Int) -> String { String(format: "%.1f", Double(b) / 1024) }
+        let outB = outStats.values.reduce(0) { $0 + $1.bytes }
+        let inB = inStats.values.reduce(0) { $0 + $1.bytes }
+        func top(_ s: [String: Stat]) -> String {
+            s.sorted { $0.value.bytes > $1.value.bytes }.prefix(3)
+                .map { "\($0.key) \(kb($0.value.bytes))KB×\($0.value.count)(최대 \(kb($0.value.maxBytes))KB)" }
+                .joined(separator: ", ")
+        }
+        var lines = [String(format: "지연 %.0fms · 평균 %.0f · 최악 %.0f", rttMs ?? 0, avg, worst),
+                     "송신 \(kb(Int(Double(outB) / elapsed)))KB/s · 수신 \(kb(Int(Double(inB) / elapsed)))KB/s"]
+        if !outStats.isEmpty { lines.append("송신 상위: " + top(outStats)) }
+        if !inStats.isEmpty { lines.append("수신 상위: " + top(inStats)) }
+        netSummaryLines = lines
+        #if DEBUG
+        print("[MP-STAT] " + lines.joined(separator: " | "))
+        #endif
+        // 20초마다 창을 새로 시작해 최근 상태를 반영
+        if elapsed >= 20 {
+            outStats = [:]; inStats = [:]; statsWindowStart = Date()
         }
     }
 
@@ -303,6 +380,7 @@ final class MultipeerService: NSObject, ObservableObject {
         }
         connectedPeerNames = peers
         isConnected = !peers.isEmpty
+        if isConnected { startPingIfNeeded() } else { stopPing() }
     }
 
     private func setStatusOnMain(_ text: String, failed: Bool, matches: Int? = nil) {
@@ -354,6 +432,9 @@ extension MultipeerService: MCSessionDelegate {
     func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
         runOnMain {
+            Self.record(&self.inStats, kind: packet.kind, bytes: data.count)
+            if let t = packet.ping { self.send(Packet(pong: t), reliable: false) }
+            if let t = packet.pong { self.handlePong(t) }
             if let cmd = packet.command { self.onCommand?(cmd) }
             if let np = packet.nowPlaying { self.onNowPlaying?(np) }
             if let pos = packet.position { self.onPosition?(pos) }
