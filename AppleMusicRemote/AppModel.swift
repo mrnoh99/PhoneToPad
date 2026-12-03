@@ -100,6 +100,12 @@ final class AppModel: ObservableObject {
     private var enqueueToastToken: UUID?
     /// 리모컨: 목록 썸네일 지연 로딩
     let thumbs = ThumbStore()
+    /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
+    @Published private(set) var customOrders: [String: [String]] = {
+        guard let d = UserDefaults.standard.data(forKey: "customOrders"),
+              let v = try? JSONDecoder().decode([String: [String]].self, from: d) else { return [:] }
+        return v
+    }()
     /// 리모컨: 플레이어가 알려 준, 이 앱이 관리하는 재생 대기열
     @Published var appQueue: [QueueEntry] = []
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
@@ -502,6 +508,36 @@ final class AppModel: ObservableObject {
     private func sendQueue() {
         guard role == .player else { return }
         multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue)))
+    }
+
+    // MARK: - 내 순서 (플레이리스트/앨범 곡 순서)
+
+    func orderKey(_ category: LibraryCategory, _ id: String) -> String { "\(category.rawValue):\(id)" }
+
+    /// 저장된 내 순서를 적용한 목록(새로 생긴 곡은 뒤에, 사라진 곡은 무시)
+    func ordered(_ items: [LibraryItem], key: String) -> [LibraryItem] {
+        guard let order = customOrders[key], !order.isEmpty else { return items }
+        var pos: [String: Int] = [:]
+        for (i, id) in order.enumerated() where pos[id] == nil { pos[id] = i }
+        return items.enumerated().sorted { a, b in
+            let pa = pos[a.element.id] ?? Int.max
+            let pb = pos[b.element.id] ?? Int.max
+            return pa != pb ? pa < pb : a.offset < b.offset
+        }.map { $0.element }
+    }
+
+    func setOrder(_ ids: [String], key: String) {
+        customOrders[key] = ids
+        persistOrders()
+    }
+
+    func resetOrder(key: String) {
+        customOrders[key] = nil
+        persistOrders()
+    }
+
+    private func persistOrders() {
+        if let d = try? JSONEncoder().encode(customOrders) { UserDefaults.standard.set(d, forKey: "customOrders") }
     }
 
     /// 짧은 확인 토스트 표시

@@ -367,37 +367,78 @@ struct LibraryCollectionView: View {
 
     @State private var searchText = ""
     @State private var showQueue = false
+    @State private var editMode: EditMode = .inactive
 
     private var request: LibraryRequest { LibraryRequest(category: ref.category, collectionID: ref.id) }
     private var hasItems: Bool { !(app.libraryLists[request]?.items.isEmpty ?? true) }
+    private var orderKey: String { app.orderKey(ref.category, ref.id) }
+    /// 스트리밍(카탈로그) 컬렉션은 순서를 저장하지 않는다(라이브러리 곡만).
+    private var canReorder: Bool { !ref.id.hasPrefix(MusicLibraryProvider.storePrefix) }
+    private var hasCustomOrder: Bool { app.customOrders[orderKey] != nil }
+    private var playOrder: [String]? { app.customOrders[orderKey] }
+
+    private func play(itemID: String? = nil, shuffle: Bool? = nil) {
+        app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id,
+                                           itemID: itemID, shuffle: shuffle, orderedIDs: playOrder))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             CollectionHeader(app: app, title: ref.title, subtitle: ref.subtitle,
                              enabled: net.isConnected && hasItems, onTapArt: nil) { shuffle in
-                app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id, shuffle: shuffle))
+                play(shuffle: shuffle)
+            }
+            if hasCustomOrder {
+                Label("내 순서 적용 중 — 이 앱에서만 유효 (Music 앱의 순서는 그대로)", systemImage: "arrow.up.arrow.down")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 4)
             }
             LibraryLoadState(app: app, net: net, request: request) { list in
-                TrackList(app: app, items: list.items, searchText: searchText, showNumbers: false,
-                          totalCount: list.totalCount) { item in
-                    app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id,
-                                                       itemID: item.id))
+                let displayed = app.ordered(list.items, key: orderKey)
+                TrackList(app: app, items: displayed, searchText: searchText, showNumbers: false,
+                          totalCount: list.totalCount,
+                          onMove: (canReorder && searchText.isEmpty) ? { from, to in
+                              var ids = displayed.map(\.id)
+                              ids.move(fromOffsets: from, toOffset: to)
+                              app.setOrder(ids, key: orderKey)
+                          } : nil) { item in
+                    play(itemID: item.id)
                 }
             }
         }
+        .environment(\.editMode, $editMode)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showQueue = true } label: { Image(systemName: "list.bullet") }
-                    .accessibilityLabel("재생 대기열")
-                    .disabled(!net.isConnected || !hasItems)
+                HStack(spacing: 14) {
+                    if canReorder {
+                        Menu {
+                            Button {
+                                withAnimation { editMode = editMode == .active ? .inactive : .active }
+                            } label: {
+                                Label(editMode == .active ? "순서 편집 완료" : "순서 편집",
+                                      systemImage: "arrow.up.arrow.down")
+                            }
+                            if hasCustomOrder {
+                                Button(role: .destructive) { app.resetOrder(key: orderKey) } label: {
+                                    Label("원래 순서로", systemImage: "arrow.counterclockwise")
+                                }
+                            }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("정렬")
+                            .disabled(!hasItems)
+                    }
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet") }
+                        .accessibilityLabel("재생 대기열")
+                        .disabled(!net.isConnected || !hasItems)
+                }
             }
         }
         .sheet(isPresented: $showQueue) {
             QueueView(app: app, title: ref.title,
-                      items: app.libraryLists[request]?.items ?? []) { item, shuffle in
-                app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id,
-                                                   itemID: item?.id, shuffle: shuffle))
+                      items: app.ordered(app.libraryLists[request]?.items ?? [], key: orderKey)) { item, shuffle in
+                play(itemID: item?.id, shuffle: shuffle)
             }
         }
         .onAppear {
@@ -551,6 +592,8 @@ private struct TrackList: View {
     let searchText: String
     let showNumbers: Bool
     let totalCount: Int
+    /// 지정하면 편집 모드에서 곡을 끌어 순서를 바꿀 수 있다(검색 중에는 nil).
+    var onMove: ((IndexSet, Int) -> Void)? = nil
     let onSelect: (LibraryItem) -> Void
 
     private var filtered: [LibraryItem] {
@@ -598,6 +641,7 @@ private struct TrackList: View {
                         }
                         .id(item.id)
                     }
+                    .onMove(perform: onMove)
                     if totalCount > items.count {
                         Text("전체 \(totalCount)곡 중 \(items.count)곡만 표시합니다.")
                             .font(.caption2)

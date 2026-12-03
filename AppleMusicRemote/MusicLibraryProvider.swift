@@ -567,8 +567,18 @@ final class MusicLibraryProvider {
             return true
         }
 
-        let items = collectionItems(category: request.category, id: cid) ?? []
+        var items = collectionItems(category: request.category, id: cid) ?? []
         guard !items.isEmpty else { return false }
+        if let order = request.orderedIDs, !order.isEmpty {
+            // 같은 곡이 중복될 수 있어 첫 위치만 사용. 순서에 없는 곡은 원래 순서로 뒤에 둔다.
+            var pos: [String: Int] = [:]
+            for (i, id) in order.enumerated() where pos[id] == nil { pos[id] = i }
+            items = items.enumerated().sorted { a, b in
+                let pa = pos[String(a.element.persistentID)] ?? Int.max
+                let pb = pos[String(b.element.persistentID)] ?? Int.max
+                return pa != pb ? pa < pb : a.offset < b.offset
+            }.map { $0.element }
+        }
         // 앨범을 재생하면 더 이상 플레이리스트 재생 중이 아니다
         lastPlayedPlaylistID = request.category == .playlists ? UInt64(cid) : nil
 

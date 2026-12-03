@@ -121,6 +121,8 @@ struct PlayLibraryRequest: Codable, Equatable {
     var shuffle: Bool? = nil     // true 셔플 켬 / false 셔플 끔 / nil 그대로
     /// 임의의 카탈로그 store ID 목록(플레이리스트 등)을 그대로 큐로 재생. itemID 가 있으면 그 곡부터.
     var storeIDs: [String]? = nil
+    /// 리모컨의 '내 순서'. 지정하면 컬렉션 곡을 이 ID 순서로 큐에 넣는다(없는 곡은 원래 순서로 뒤에).
+    var orderedIDs: [String]? = nil
 }
 
 /// 목록의 한 항목 (앨범아트 없이 가벼운 텍스트만)
