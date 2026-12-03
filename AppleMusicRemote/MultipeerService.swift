@@ -37,6 +37,7 @@ final class MultipeerService: NSObject, ObservableObject {
     var onAck: ((AckMessage) -> Void)?
     var onThumbs: (([ThumbEntry]) -> Void)?
     var onQueue: ((QueueMessage) -> Void)?
+    var onArtwork: ((ArtworkMessage) -> Void)?
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
@@ -185,6 +186,7 @@ final class MultipeerService: NSObject, ObservableObject {
             if let ack = packet.ack { self.onAck?(ack) }
             if let t = packet.thumbs { self.onThumbs?(t) }
             if let q = packet.queue { self.onQueue?(q) }
+            if let a = packet.artwork { self.onArtwork?(a) }
         }
     }
 

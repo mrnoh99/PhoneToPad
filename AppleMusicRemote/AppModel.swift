@@ -4,6 +4,7 @@ import UIKit
 import CoreImage
 import MediaPlayer
 import AVFoundation
+import CryptoKit
 
 enum DeviceRole: String {
     case unset      // 아직 역할 미선택
@@ -98,6 +99,11 @@ final class AppModel: ObservableObject {
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
     private var enqueueToastToken: UUID?
+    /// 플레이어: 해시 → 앨범아트 (리모컨이 요청하면 돌려준다)
+    private let wireArtwork = BoundedCache<String, Data>(capacity: 30)
+    /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
+    private let remoteArtwork = BoundedCache<String, Data>(capacity: 30)
+    private var pendingArtwork: Set<String> = []
     /// 플레이어: 이 시각까지는 볼륨 반영 후 곡 정보 에코를 생략(드래그 중간값)
     private var volumeQuietUntil = Date.distantPast
     /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
@@ -282,6 +288,19 @@ final class AppModel: ObservableObject {
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in self?.appQueue = q.entries }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
+        multipeer.onArtwork = { [weak self] a in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pendingArtwork.remove(a.id)
+                guard let d = a.jpeg, !d.isEmpty else { return }
+                self.remoteArtwork.set(d, for: a.id)
+                if var np = self.nowPlaying, np.artworkID == a.id, np.artworkJPEG == nil {
+                    np.artworkJPEG = d
+                    self.nowPlaying = np
+                    self.updateAccent(from: d)
+                }
+            }
+        }
         // 플레이어 곡정보 수신 → 리모컨 표시 + 포인트 컬러 갱신
         multipeer.onNowPlaying = { [weak self] np in
             DispatchQueue.main.async {
@@ -289,8 +308,16 @@ final class AppModel: ObservableObject {
                 var np = np
                 if Date() < self.optimisticPlayUntil { np.isPlaying = self.optimisticPlaying }
                 self.lastNowPlayingAt = Date()
+                // 앨범아트는 해시로 온다: 캐시에 있으면 즉시 채우고, 없으면 따로 요청(도착하면 채움)
+                var artPending = false
+                if np.artworkJPEG == nil, let id = np.artworkID {
+                    if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
+                    else { artPending = true; self.requestArtwork(id) }
+                } else if let d = np.artworkJPEG, let id = np.artworkID {
+                    self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
+                }
                 self.nowPlaying = np
-                self.updateAccent(from: np.artworkJPEG)
+                if !artPending { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)
                 if self.awaitingPlayback, np.title != self.awaitingFromTitle {
                     self.awaitingPlayback = false
@@ -326,7 +353,7 @@ final class AppModel: ObservableObject {
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
             let enriched = self.enrichNowPlaying(np)
-            self.multipeer.send(Packet(nowPlaying: enriched))
+            self.sendNowPlayingToRemote(enriched)
             DispatchQueue.main.async {
                 self.nowPlaying = enriched
                 self.updateAccent(from: enriched.artworkJPEG)
@@ -695,6 +722,10 @@ final class AppModel: ObservableObject {
             }
         case .requestQueue:
             sendQueue()
+        case .requestArtwork:
+            if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
+                multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
+            }
         case .addToPlaylist:
             if let a = cmd.addToPlaylist {
                 let label = [a.songTitle, a.playlistTitle].compactMap { $0 }.joined(separator: " → ")
@@ -793,11 +824,38 @@ final class AppModel: ObservableObject {
                                channels: port?.channels?.count)
     }
 
+    /// 플레이어 → 리모컨: 곡 정보에서 앨범아트(수십~수백 KB)를 빼고 해시만 싣는다.
+    /// 같은 곡의 반복 전송(볼륨 에코·버스트 재발행)이 작은 패킷이 되어 명령 응답이 밀리지 않는다.
+    private func sendNowPlayingToRemote(_ np: NowPlayingMessage) {
+        var wire = np
+        if let art = np.artworkJPEG, !art.isEmpty {
+            let id = Self.artworkHash(art)
+            wireArtwork.set(art, for: id)
+            wire.artworkID = id
+            wire.artworkJPEG = nil
+        }
+        multipeer.send(Packet(nowPlaying: wire))
+    }
+
+    private static func artworkHash(_ data: Data) -> String {
+        SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 리모컨: 캐시에 없는 앨범아트를 플레이어에 요청. 5초 안에 못 받으면 다음 곡 정보에서 다시 요청할 수 있게 푼다.
+    private func requestArtwork(_ id: String) {
+        guard !pendingArtwork.contains(id) else { return }
+        pendingArtwork.insert(id)
+        multipeer.send(Packet(command: CommandMessage(command: .requestArtwork, artworkID: id)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.pendingArtwork.remove(id)
+        }
+    }
+
     /// 반복/셔플 토글 직후 즉시 갱신된 곡정보를 보낸다(MusicController 중복억제 우회).
     private func sendEnrichedNowPlaying() {
         guard let base = music.current else { return }
         let enriched = enrichNowPlaying(base)
-        multipeer.send(Packet(nowPlaying: enriched))
+        sendNowPlayingToRemote(enriched)
         DispatchQueue.main.async { self.nowPlaying = enriched }
     }
 
@@ -830,7 +888,7 @@ final class AppModel: ObservableObject {
             if let info = result.info { updated.catalog = info }
             guard updated != self.nowPlaying else { return }
             self.nowPlaying = updated
-            self.multipeer.send(Packet(nowPlaying: updated))
+            self.sendNowPlayingToRemote(updated)
         }
     }
 

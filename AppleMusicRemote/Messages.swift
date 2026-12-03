@@ -21,6 +21,7 @@ enum RemoteCommand: String, Codable {
     case addToPlaylist      // 함께 오는 `addToPlaylist` 요청으로 곡을 플레이리스트에 추가
     case requestThumbs      // 함께 오는 `thumbIDs` 의 썸네일을 요청 (화면에 보일 때 지연 로딩)
     case requestQueue       // 앱이 관리하는 재생 대기열 재전송 요청
+    case requestArtwork     // 함께 오는 `artworkID` 의 앨범아트 요청 (곡 정보에는 해시만 실린다)
 }
 
 struct CommandMessage: Codable {
@@ -34,6 +35,13 @@ struct CommandMessage: Codable {
     var thumbIDs: [String]? = nil           // requestThumbs 일 때만 사용
     /// setVolume 일 때: true 면 드래그 중간값 — 플레이어가 곡 정보를 다시 보내지(에코) 않는다.
     var quiet: Bool? = nil
+    var artworkID: String? = nil            // requestArtwork 일 때만 사용
+}
+
+/// 플레이어 → 리모컨: 곡 정보와 분리해서 보내는 앨범아트
+struct ArtworkMessage: Codable, Equatable {
+    var id: String
+    var jpeg: Data?
 }
 
 /// 플레이어 → 리모컨: 명령 처리 결과(성공/실패). 리모컨 토스트가 '성공 가정'이 되지 않도록.
@@ -168,6 +176,8 @@ struct NowPlayingMessage: Codable, Equatable {
     var isPlaying: Bool
     var volume: Float
     var artworkJPEG: Data?
+    /// 앨범아트의 해시. 전송 시에는 artworkJPEG 대신 이 값만 싣고, 리모컨이 캐시에 없을 때만 따로 요청한다.
+    var artworkID: String? = nil
     // 추가 메타데이터 / 모드 (라이브러리 곡일 때만 일부 채워짐)
     var composer: String? = nil
     var albumArtist: String? = nil
@@ -227,6 +237,7 @@ struct Packet: Codable {
     /// 지연 측정: 리모컨이 보낸 시각(CFAbsoluteTime)을 플레이어가 그대로 pong 으로 돌려준다.
     var ping: Double? = nil
     var pong: Double? = nil
+    var artwork: ArtworkMessage? = nil
 }
 
 extension Packet {
@@ -238,6 +249,7 @@ extension Packet {
         if library != nil { return "library" }
         if ack != nil { return "ack" }
         if thumbs != nil { return "thumbs" }
+        if artwork != nil { return "artwork" }
         if queue != nil { return "queue" }
         if ping != nil { return "ping" }
         if pong != nil { return "pong" }
