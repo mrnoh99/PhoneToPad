@@ -60,8 +60,8 @@ final class AppModel: ObservableObject {
     /// 제어할 음악 앱 (Music / Classical)
     @Published var musicSource: MusicAppSource = .music
 
-    /// Apple Music Classical 브랜드 마룬
-    static let classicalAccent = Color(red: 0.60, green: 0.16, blue: 0.29)
+    /// Apple Music Classical 브랜드 — 깊은 마룬
+    static let classicalAccent = Color(red: 0.42, green: 0.07, blue: 0.17)
 
     /// 지금 Classical 소스인지 — 플레이어는 자기 설정, 리모컨은 수신한 sourceApp 으로 판단
     var isClassical: Bool {

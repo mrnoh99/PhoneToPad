@@ -46,17 +46,25 @@ struct RemoteControlView: View {
                 }
             }
         }
-        // 재생 화면을 아래로 내려 닫는 그래버 (Apple Music)
+        // 재생 화면을 아래로 내려 닫는 그래버 + (Classical) 워드마크
         .overlay(alignment: .top) {
-            Button { app.showNowPlaying = false } label: {
-                Image(systemName: "chevron.compact.down")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                    .contentShape(Rectangle())
+            VStack(spacing: 2) {
+                Button { app.showNowPlaying = false } label: {
+                    Image(systemName: "chevron.compact.down")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if app.isClassical {
+                    Text("Classical")
+                        .font(.system(.subheadline, design: .serif).weight(.semibold))
+                        .tracking(3)
+                        .foregroundStyle(.white.opacity(0.92))
+                }
             }
-            .buttonStyle(.plain)
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }

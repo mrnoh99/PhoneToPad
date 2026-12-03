@@ -70,6 +70,7 @@ struct PlayerView: View {
         let colWidth: CGFloat = geo.size.width > 600 ? 600 : 520
 
         return VStack(spacing: compact ? 12 : 18) {
+            classicalWordmark
             sourcePicker
             if !net.isConnected { disconnectedBanner }
             Spacer(minLength: 0)
@@ -93,6 +94,7 @@ struct PlayerView: View {
         return HStack(spacing: 52) {
             artwork(size: artSize)
             VStack(spacing: 22) {
+                classicalWordmark
                 sourcePicker
                 if !net.isConnected { disconnectedBanner }
                 Spacer(minLength: 0)
@@ -111,6 +113,15 @@ struct PlayerView: View {
     }
 
     // MARK: - Music / Classical 선택
+
+    @ViewBuilder private var classicalWordmark: some View {
+        if app.isClassical {
+            Text("Classical")
+                .font(.system(.subheadline, design: .serif).weight(.semibold))
+                .tracking(3)
+                .foregroundStyle(.white.opacity(0.92))
+        }
+    }
 
     private var sourcePicker: some View {
         Picker("", selection: Binding(get: { app.musicSource },
