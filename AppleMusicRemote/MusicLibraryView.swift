@@ -326,6 +326,7 @@ private struct PlaylistTreeList: View {
                     }
                 }
                 .listStyle(.plain)
+                .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
             }
         }
     }
@@ -661,6 +662,7 @@ private struct TrackList: View {
                     }
                 }
                 .listStyle(.plain)
+                .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
                 // 현재 곡이 보이도록 스크롤
                 .onAppear {
                     if let id = currentID { proxy.scrollTo(id, anchor: .center) }
@@ -899,6 +901,7 @@ private struct FullAlbumInlineList: View {
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
                 .listStyle(.plain)
+                .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
                 .onAppear {
                     if let i = tracks.firstIndex(where: { $0.title.lowercased() == currentTitle.lowercased() }) {
                         proxy.scrollTo(i, anchor: .center)

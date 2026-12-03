@@ -235,3 +235,10 @@ struct NextUpRow: View {
         }
     }
 }
+
+extension View {
+    /// 스크롤 목록 맨 아래에 여유 공간을 둬서, 하단 미니플레이어 위로 마지막 항목이 한 줄 더 올라오게 한다.
+    func bottomClearance(_ height: CGFloat = 64) -> some View {
+        contentMargins(.bottom, height, for: .scrollContent)
+    }
+}

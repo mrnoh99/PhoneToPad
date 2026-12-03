@@ -72,6 +72,7 @@ struct AppleMusicHomeView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
                 }
             }
             .navigationTitle(mode.title)
