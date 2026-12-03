@@ -11,31 +11,30 @@ struct RemoteRootView: View {
     var body: some View {
         TabView(selection: $app.remoteTab) {
             AppleMusicHomeView(app: app, net: net, mode: .home)
+                .miniPlayerInset(app: app, net: net)
                 .tag(RemoteTab.home)
                 .tabItem { Label("홈", systemImage: "house.fill") }
 
             AppleMusicHomeView(app: app, net: net, mode: .new)
+                .miniPlayerInset(app: app, net: net)
                 .tag(RemoteTab.new)
                 .tabItem { Label("새로운 음악", systemImage: "square.grid.2x2.fill") }
 
             MusicLibraryView(app: app, net: net)
+                .miniPlayerInset(app: app, net: net)
                 .tag(RemoteTab.library)
                 .tabItem { Label("보관함", systemImage: "square.stack.fill") }
 
             AppleMusicHomeView(app: app, net: net, mode: .search)
+                .miniPlayerInset(app: app, net: net)
                 .tag(RemoteTab.search)
                 .tabItem { Label("검색", systemImage: "magnifyingglass") }
 
             // Marantz SACD 30n 리모컨 (github.com/mrnoh99/SACD30N, SACD30nKit)
             SACD30nRemoteView(wideInsets: EdgeInsets(top: 56, leading: 0, bottom: 64, trailing: 0))
+                .miniPlayerInset(app: app, net: net)
                 .tag(RemoteTab.sacd)
                 .tabItem { Label("리모콘", systemImage: "av.remote") }
-        }
-        // 미니플레이어 (탭 바 바로 위) — safeAreaInset 이라 리스트가 그만큼 공간을 비워 가리지 않음
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            MiniPlayerBar(app: app, net: net)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
         }
         .sheet(isPresented: $app.showNowPlaying) {
             RemoteControlView(app: app, net: net)
@@ -53,6 +52,19 @@ struct RemoteRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: app.enqueueToast)
+    }
+}
+
+extension View {
+    /// 미니플레이어를 각 탭 콘텐츠의 하단 safeAreaInset 으로 붙인다.
+    /// TabView 전체에 붙이면 하단 탭 바 위에 겹쳐 그려져 탭 버튼을 가리므로, 탭 안쪽에 붙여
+    /// 탭 바 바로 위에 놓이게 하고 리스트도 그만큼 공간을 비운다.
+    func miniPlayerInset(app: AppModel, net: MultipeerService) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            MiniPlayerBar(app: app, net: net)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+        }
     }
 }
 
