@@ -38,36 +38,12 @@ struct RemoteControlView: View {
                 .animation(.easeInOut(duration: 0.6), value: app.accent)
 
             GeometryReader { geo in
-                let compact = geo.size.height < 740
-                let artFull = max(150, min(geo.size.width - 56, geo.size.height * (compact ? 0.40 : 0.48)))
-                let playIcon: CGFloat = compact ? 46 : 54
-                let sideIcon: CGFloat = compact ? 30 : 34
-
-                VStack(spacing: compact ? 12 : 20) {
-                    if !net.isConnected { disconnectedBanner }
-
-                    Spacer(minLength: 0)
-
-                    artwork(size: artFull)
-
-                    titleRow
-
-                    ProgressBar(app: app, accent: .white)
-                        .opacity(app.playback != nil ? 1 : 0)
-
-                    transport(playIcon: playIcon, sideIcon: sideIcon)
-
-                    volumeRow
-
-                    bottomRow
-
-                    Spacer(minLength: 0)
+                // 아이패드 가로: 왼쪽 큰 앨범아트 + 오른쪽 컨트롤 (iPad Music 앱 레이아웃)
+                if geo.size.width > 740 && geo.size.width > geo.size.height {
+                    wideLayout(geo)
+                } else {
+                    verticalLayout(geo)
                 }
-                .padding(.horizontal, compact ? 22 : 28)
-                .padding(.top, compact ? 10 : 18)
-                .padding(.bottom, compact ? 6 : 12)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
@@ -76,6 +52,59 @@ struct RemoteControlView: View {
             if let v = newValue, !draggingVolume { volume = v }
         }
         .onChange(of: app.nowPlaying?.isPlaying) { _, _ in playOverride = nil }
+    }
+
+    // MARK: - 레이아웃
+
+    /// 아이폰 · 아이패드 세로: 수직 (큰 아트 → 제목 → 진행바 → 컨트롤 → 하단)
+    private func verticalLayout(_ geo: GeometryProxy) -> some View {
+        let compact = geo.size.height < 740
+        let artFull = max(150, min(geo.size.width - 56, geo.size.height * (compact ? 0.40 : 0.48)))
+        let playIcon: CGFloat = compact ? 46 : 54
+        let sideIcon: CGFloat = compact ? 30 : 34
+        let colWidth: CGFloat = geo.size.width > 600 ? 600 : 520
+
+        return VStack(spacing: compact ? 12 : 20) {
+            if !net.isConnected { disconnectedBanner }
+            Spacer(minLength: 0)
+            artwork(size: artFull)
+            titleRow
+            ProgressBar(app: app, accent: .white)
+                .opacity(app.playback != nil ? 1 : 0)
+            transport(playIcon: playIcon, sideIcon: sideIcon)
+            volumeRow
+            bottomRow
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, compact ? 22 : 28)
+        .padding(.top, compact ? 10 : 18)
+        .padding(.bottom, compact ? 6 : 12)
+        .frame(maxWidth: colWidth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 아이패드 가로: 왼쪽 앨범아트 + 오른쪽 컨트롤 2단 (iPad Music 앱 느낌)
+    private func wideLayout(_ geo: GeometryProxy) -> some View {
+        let artSize = min(geo.size.height * 0.74, geo.size.width * 0.42)
+
+        return HStack(spacing: 52) {
+            artwork(size: artSize)
+            VStack(spacing: 26) {
+                if !net.isConnected { disconnectedBanner }
+                Spacer(minLength: 0)
+                titleRow
+                ProgressBar(app: app, accent: .white)
+                    .opacity(app.playback != nil ? 1 : 0)
+                transport(playIcon: 60, sideIcon: 38)
+                volumeRow
+                bottomRow
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: 560)
+        }
+        .padding(.horizontal, 56)
+        .padding(.vertical, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 앨범아트 (재생 중이면 크게+그림자, 일시정지면 축소 — Apple Music breathing)
