@@ -439,8 +439,31 @@ final class MusicLibraryProvider {
     /// 실제로 고른 곡이 준비됐는지 확인하고 아니면 보정한 다음 재생한다.
     @discardableResult
     func play(_ request: PlayLibraryRequest) -> Bool {
-        guard MPMediaLibrary.authorizationStatus() == .authorized,
-              let cid = request.collectionID else { return false }
+        guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
+
+        // 임의의 store ID 목록(플레이리스트 등)을 그대로 큐로 재생
+        if let storeIDs = request.storeIDs, !storeIDs.isEmpty {
+            if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
+            lastPlayedPlaylistID = nil
+            let target = request.itemID.map { id in
+                id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : id
+            }
+            let descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: storeIDs)
+            if let target { descriptor.startItemID = target }
+            player.setQueue(with: descriptor)
+            startPlayback(
+                isCorrect: { [weak self] in
+                    guard let target else { return true }
+                    return self?.player.nowPlayingItem?.playbackStoreID == target
+                },
+                fix: { [weak self] in
+                    guard let self, let target, let idx = storeIDs.firstIndex(of: target) else { return }
+                    self.player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: Array(storeIDs[idx...])))
+                })
+            return true
+        }
+
+        guard let cid = request.collectionID else { return false }
 
         if let shuffle = request.shuffle {
             player.shuffleMode = shuffle ? .songs : .off

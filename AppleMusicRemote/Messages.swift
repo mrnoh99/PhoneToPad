@@ -60,6 +60,8 @@ struct PlayLibraryRequest: Codable, Equatable {
     var collectionID: String? = nil
     var itemID: String? = nil
     var shuffle: Bool? = nil     // true 셔플 켬 / false 셔플 끔 / nil 그대로
+    /// 임의의 카탈로그 store ID 목록(플레이리스트 등)을 그대로 큐로 재생. itemID 가 있으면 그 곡부터.
+    var storeIDs: [String]? = nil
 }
 
 /// 목록의 한 항목 (앨범아트 없이 가벼운 텍스트만)

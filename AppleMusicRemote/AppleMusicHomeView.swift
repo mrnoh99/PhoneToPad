@@ -320,14 +320,14 @@ private struct PlaylistTracksSheet: View {
 
     private func play(_ track: Track) {
         guard case .song(let song) = track else { return }
-        Task {
-            let albumID = (try? await song.with([.albums]))?.albums?.first?.id.rawValue
-            await MainActor.run {
-                guard let albumID else { return }
-                app.playLibrary(PlayLibraryRequest(category: .albums,
-                                                   collectionID: "store:\(albumID)",
-                                                   itemID: "store:\(song.id.rawValue)"))
-            }
+        // 플레이리스트 전곡을 store 큐로 넣고, 고른 곡부터 재생
+        let storeIDs = tracks.compactMap { t -> String? in
+            if case .song(let s) = t { return s.id.rawValue }
+            return nil
         }
+        guard !storeIDs.isEmpty else { return }
+        app.playLibrary(PlayLibraryRequest(category: .albums,
+                                           itemID: "store:\(song.id.rawValue)",
+                                           storeIDs: Array(storeIDs.prefix(300))))
     }
 }

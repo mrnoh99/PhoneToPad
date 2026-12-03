@@ -435,12 +435,14 @@ private struct CurrentAlbumView: View {
         }
     }
 
-    /// 전체 앨범 리스트에서 곡 탭 → 아이패드에서 store ID 로 재생(앨범 화면 유지).
+    /// 전체 앨범 리스트에서 곡 탭 → 앨범 전곡을 store 큐로 넣고 고른 곡부터 재생(앨범 화면 유지).
     private func playFullAlbumTrack(_ track: CatalogArtworkFetcher.AlbumTrack) {
-        guard net.isConnected, let albumID = fullAlbum?.albumStoreID, let trackID = track.storeID else { return }
+        guard net.isConnected, let trackID = track.storeID else { return }
+        let storeIDs = (fullAlbum?.tracks ?? []).compactMap { $0.storeID }
+        guard !storeIDs.isEmpty else { return }
         app.playLibrary(PlayLibraryRequest(category: .albums,
-                                           collectionID: "store:\(albumID)",
-                                           itemID: "store:\(trackID)"),
+                                           itemID: "store:\(trackID)",
+                                           storeIDs: storeIDs),
                         showNowPlaying: false)
     }
 }
