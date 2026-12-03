@@ -315,7 +315,9 @@ private struct CurrentAlbumView: View {
     @ObservedObject var net: MultipeerService
     let searchText: String
     @State private var showArt = false
-    @State private var showFullAlbum = false
+    @State private var showFull = false
+    @State private var loadingFull = false
+    @State private var fullTracks: [CatalogArtworkFetcher.AlbumTrack]?
 
     private let request = LibraryRequest(category: .albums, current: true)
 
@@ -346,13 +348,17 @@ private struct CurrentAlbumView: View {
                         app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle),
                                         showNowPlaying: false)
                     }
-                    // 라이브러리에 일부만 있어도 카탈로그에서 앨범 전체 수록곡 보기
-                    Button { showFullAlbum = true } label: {
+                    // 전체 앨범 보기 ↔ 라이브러리 목록 — 그 자리의 리스트를 교체
+                    Button { toggleFullAlbum(np: np) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "square.stack.3d.up.fill").font(.caption)
-                            Text("전체 앨범 보기").font(.callout.weight(.semibold))
+                            if loadingFull {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: showFull ? "checklist" : "square.stack.3d.up.fill").font(.caption)
+                            }
+                            Text(showFull ? "라이브러리 목록 보기" : "전체 앨범 보기").font(.callout.weight(.semibold))
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            Image(systemName: showFull ? "chevron.up" : "chevron.right").font(.caption.weight(.semibold))
                         }
                         .foregroundStyle(app.accent)
                         .padding(.horizontal, 14)
@@ -362,13 +368,19 @@ private struct CurrentAlbumView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
-                    LibraryLoadState(app: app, net: net, request: request) { list in
-                        TrackList(app: app, items: list.items, searchText: searchText, showNumbers: true,
-                                  totalCount: list.totalCount) { item in
-                            guard let cid = list.collectionID else { return }
-                            // 목차를 보면서 곡을 고르는 화면이라 탭을 바꾸지 않고 현재 곡 표시만 갱신
-                            app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id),
-                                            showNowPlaying: false)
+
+                    if showFull {
+                        FullAlbumInlineList(tracks: fullTracks, loading: loadingFull,
+                                            currentTitle: np?.title ?? "", accent: app.accent)
+                    } else {
+                        LibraryLoadState(app: app, net: net, request: request) { list in
+                            TrackList(app: app, items: list.items, searchText: searchText, showNumbers: true,
+                                      totalCount: list.totalCount) { item in
+                                guard let cid = list.collectionID else { return }
+                                // 목차를 보면서 곡을 고르는 화면이라 탭을 바꾸지 않고 현재 곡 표시만 갱신
+                                app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id),
+                                                showNowPlaying: false)
+                            }
                         }
                     }
                 }
@@ -381,14 +393,12 @@ private struct CurrentAlbumView: View {
                           artworkURL: list?.collectionArtworkURL.flatMap(URL.init(string:)),
                           fallbackJPEG: app.nowPlaying?.artworkJPEG)
         }
-        .sheet(isPresented: $showFullAlbum) {
-            FullAlbumSheet(album: app.libraryLists[request]?.collectionTitle ?? app.nowPlaying?.album ?? "",
-                           artist: app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist ?? "",
-                           currentTitle: app.nowPlaying?.title ?? "",
-                           accent: app.accent)
-        }
         .onAppear { refreshIfAlbumChanged() }
-        .onChange(of: app.currentAlbumKey) { _, _ in refreshIfAlbumChanged() }
+        .onChange(of: app.currentAlbumKey) { _, _ in
+            fullTracks = nil
+            showFull = false
+            refreshIfAlbumChanged()
+        }
         .onChange(of: net.isConnected) { _, connected in
             if connected { app.fetchedAlbumKey = nil; refreshIfAlbumChanged() }
         }
@@ -400,6 +410,23 @@ private struct CurrentAlbumView: View {
               app.fetchedAlbumKey != key else { return }
         app.fetchedAlbumKey = key
         app.requestCurrent(.albums)
+    }
+
+    /// 전체 앨범 ↔ 라이브러리 목록 전환. 처음 켤 때 카탈로그에서 전체 수록곡을 받아온다.
+    private func toggleFullAlbum(np: NowPlayingMessage?) {
+        if showFull {
+            withAnimation(.easeInOut(duration: 0.2)) { showFull = false }
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
+        guard fullTracks == nil, let np else { return }
+        loadingFull = true
+        let album = app.libraryLists[request]?.collectionTitle ?? np.album
+        let artist = np.albumArtist ?? np.artist
+        CatalogArtworkFetcher.shared.albumTracks(title: np.title, artist: artist, album: album) { result in
+            fullTracks = result
+            loadingFull = false
+        }
     }
 }
 
@@ -812,70 +839,58 @@ private struct AlbumArtSheet: View {
     }
 }
 
-/// 전체 앨범(카탈로그) 수록곡 — 라이브러리에 일부만 있어도 카탈로그에서 전체를 받아 보여준다(표시 전용).
-private struct FullAlbumSheet: View {
-    let album: String
-    let artist: String
+/// 전체 앨범(카탈로그) 수록곡을 현재 앨범 목록 자리에서 그대로 보여준다(표시 전용).
+private struct FullAlbumInlineList: View {
+    let tracks: [CatalogArtworkFetcher.AlbumTrack]?
+    let loading: Bool
     let currentTitle: String
     var accent: Color = .white
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var tracks: [CatalogArtworkFetcher.AlbumTrack]?
-    @State private var loading = true
-
     var body: some View {
-        NavigationStack {
-            Group {
-                if loading {
-                    VStack(spacing: 10) {
-                        ProgressView()
-                        Text("전체 앨범을 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let tracks, !tracks.isEmpty {
-                    List {
-                        ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
-                            let cur = tr.title.lowercased() == currentTitle.lowercased()
-                            HStack(spacing: 12) {
-                                Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
-                                    .font(.callout.monospacedDigit())
-                                    .foregroundStyle(cur ? accent : .secondary)
-                                    .frame(width: 28, alignment: .trailing)
-                                Text(tr.title)
-                                    .font(.callout.weight(cur ? .semibold : .regular))
-                                    .foregroundStyle(cur ? accent : .white)
-                                    .lineLimit(2)
-                                Spacer(minLength: 0)
-                                if cur {
-                                    Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
-                                }
+        if loading && tracks == nil {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("전체 앨범을 불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let tracks, !tracks.isEmpty {
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
+                        let cur = tr.title.lowercased() == currentTitle.lowercased()
+                        HStack(spacing: 12) {
+                            Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(cur ? accent : .secondary)
+                                .frame(width: 28, alignment: .trailing)
+                            Text(tr.title)
+                                .font(.callout.weight(cur ? .semibold : .regular))
+                                .foregroundStyle(cur ? accent : .white)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
+                            if cur {
+                                Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
                             }
-                            .padding(.vertical, 2)
                         }
-                        Text("전체 \(tracks.count)곡")
-                            .font(.caption2).foregroundStyle(.tertiary)
+                        .padding(.vertical, 2)
+                        .id(idx)
                     }
-                    .listStyle(.plain)
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: "square.stack").font(.system(size: 36, weight: .thin)).foregroundStyle(.secondary)
-                        Text("앨범 정보를 찾지 못했습니다.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("전체 \(tracks.count)곡")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                }
+                .listStyle(.plain)
+                .onAppear {
+                    if let i = tracks.firstIndex(where: { $0.title.lowercased() == currentTitle.lowercased() }) {
+                        proxy.scrollTo(i, anchor: .center)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .navigationTitle(album.isEmpty ? "전체 앨범" : album)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "square.stack").font(.system(size: 36, weight: .thin)).foregroundStyle(.secondary)
+                Text("앨범 정보를 찾지 못했습니다.").font(.subheadline).foregroundStyle(.secondary)
             }
-        }
-        .preferredColorScheme(.dark)
-        .task {
-            CatalogArtworkFetcher.shared.albumTracks(title: currentTitle, artist: artist, album: album) { result in
-                tracks = result
-                loading = false
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
