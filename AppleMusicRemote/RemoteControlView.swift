@@ -295,7 +295,7 @@ struct RemoteControlView: View {
 }
 
 /// 앨범아트 — 데이터가 바뀔 때만 1회 디코드.
-private struct AlbumArtView: View {
+struct AlbumArtView: View {
     let data: Data?
     @State private var img: UIImage?
 
@@ -320,7 +320,7 @@ private struct AlbumArtView: View {
 }
 
 /// 상세 정보 시트 (⋯ 메뉴에서 열림)
-private struct DetailSheet: View {
+struct DetailSheet: View {
     @ObservedObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
 
