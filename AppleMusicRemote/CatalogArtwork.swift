@@ -10,13 +10,10 @@ final class CatalogArtworkFetcher {
     static let shared = CatalogArtworkFetcher()
 
     struct Result { var artwork: Data?; var info: CatalogInfo? }
-    struct AlbumTrack: Equatable { var number: Int?; var title: String }
 
     /// 곡별 카탈로그 결과(600px 앨범아트 포함). 메모리 절약을 위해 최근 40곡까지만 보관
     private let cache = BoundedCache<String, Result>(capacity: 40)
     private var inFlight: Set<String> = []
-    private var albumCache: [String: [AlbumTrack]] = [:]
-    private var albumInFlight: Set<String> = []
     private let pixel = 600
 
     private static let dateFormatter: DateFormatter = {
@@ -52,106 +49,6 @@ final class CatalogArtworkFetcher {
             return r
         }
         return await fetchFromITunes(title: title, artist: artist, pixel: pixel) ?? Result()
-    }
-
-    // MARK: - 전체 앨범 트랙 목록 (MusicKit 앨범→트랙 우선, iTunes lookup 폴백)
-
-    /// 현재 앨범의 전체 트랙 목록을 받아온다(앨범 단위 캐시). completion 은 메인 스레드.
-    func albumTracks(title: String, artist: String, album: String,
-                     completion: @escaping ([AlbumTrack]) -> Void) {
-        guard !album.isEmpty else { completion([]); return }
-        let k = "\(artist)|\(album)".lowercased()
-        if let c = albumCache[k] { completion(c); return }
-        guard !albumInFlight.contains(k) else { completion([]); return }
-        albumInFlight.insert(k)
-        Task {
-            let tracks = await Self.fetchAlbumTracks(title: title, artist: artist, album: album)
-            await MainActor.run {
-                self.albumInFlight.remove(k)
-                if !tracks.isEmpty { self.albumCache[k] = tracks }
-                completion(tracks)
-            }
-        }
-    }
-
-    private static func fetchAlbumTracks(title: String, artist: String, album: String) async -> [AlbumTrack] {
-        if let mk = await musicKitAlbumTracks(artist: artist, album: album), !mk.isEmpty { return mk }
-        return await itunesAlbumTracks(title: title, artist: artist, album: album) ?? []
-    }
-
-    private static func musicKitAlbumTracks(artist: String, album: String) async -> [AlbumTrack]? {
-        var status = MusicAuthorization.currentStatus
-        if status == .notDetermined { status = await MusicAuthorization.request() }
-        guard status == .authorized else { return nil }
-        do {
-            let term = [artist, album].filter { !$0.isEmpty }.joined(separator: " ")
-            var req = MusicCatalogSearchRequest(term: term, types: [Album.self])
-            req.limit = 10
-            let resp = try await req.response()
-            guard let best = bestAlbumMatch(resp.albums, album: album, artist: artist) else { return nil }
-            let detailed = try await best.with([.tracks])
-            guard let tracks = detailed.tracks, !tracks.isEmpty else { return nil }
-            return tracks.map { AlbumTrack(number: $0.trackNumber, title: $0.title) }
-        } catch {
-            return nil
-        }
-    }
-
-    private static func bestAlbumMatch(_ albums: MusicItemCollection<Album>,
-                                       album: String, artist: String) -> Album? {
-        let al = album.lowercased(), a = artist.lowercased()
-        let scored = albums.map { alb -> (Album, Int) in
-            (alb, score(candidateTitle: alb.title, candidateArtist: alb.artistName, t: al, a: a))
-        }
-        return scored.max(by: { $0.1 < $1.1 })?.0 ?? albums.first
-    }
-
-    private static func itunesAlbumTracks(title: String, artist: String, album: String) async -> [AlbumTrack]? {
-        guard let collectionId = await itunesCollectionId(title: title, artist: artist) else { return nil }
-        guard var comps = URLComponents(string: "https://itunes.apple.com/lookup") else { return nil }
-        comps.queryItems = [
-            URLQueryItem(name: "id", value: String(collectionId)),
-            URLQueryItem(name: "entity", value: "song"),
-            URLQueryItem(name: "limit", value: "300")
-        ]
-        if let region = Locale.current.region?.identifier {
-            comps.queryItems?.append(URLQueryItem(name: "country", value: region))
-        }
-        guard let url = comps.url else { return nil }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let resp = try JSONDecoder().decode(ITunesResponse.self, from: data)
-            let songs = resp.results.filter { $0.wrapperType == "track" && ($0.trackName?.isEmpty == false) }
-            let sorted = songs.sorted {
-                ($0.discNumber ?? 1, $0.trackNumber ?? 0) < ($1.discNumber ?? 1, $1.trackNumber ?? 0)
-            }
-            let tracks = sorted.map { AlbumTrack(number: $0.trackNumber, title: $0.trackName ?? "") }
-            return tracks.isEmpty ? nil : tracks
-        } catch {
-            return nil
-        }
-    }
-
-    private static func itunesCollectionId(title: String, artist: String) async -> Int? {
-        let term = [artist, title].filter { !$0.isEmpty }.joined(separator: " ")
-        guard var comps = URLComponents(string: "https://itunes.apple.com/search") else { return nil }
-        comps.queryItems = [
-            URLQueryItem(name: "term", value: term),
-            URLQueryItem(name: "media", value: "music"),
-            URLQueryItem(name: "entity", value: "song"),
-            URLQueryItem(name: "limit", value: "15")
-        ]
-        if let region = Locale.current.region?.identifier {
-            comps.queryItems?.append(URLQueryItem(name: "country", value: region))
-        }
-        guard let url = comps.url else { return nil }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let resp = try JSONDecoder().decode(ITunesResponse.self, from: data)
-            return bestITunesMatch(resp.results, title: title, artist: artist)?.collectionId
-        } catch {
-            return nil
-        }
     }
 
     // MARK: - MusicKit (정확·풍부; App ID에 MusicKit 활성화 + 구독 필요)
@@ -272,8 +169,6 @@ private struct ITunesResponse: Decodable {
 }
 
 private struct ITunesTrack: Decodable {
-    let wrapperType: String?
-    let collectionId: Int?
     let trackName: String?
     let artistName: String?
     let collectionName: String?

@@ -62,12 +62,6 @@ struct PlayerView: View {
                         } else {
                             TrackMetaView(np: np, maxWidth: artSize)
                         }
-                        // 전체 앨범 보기 (현재 앨범의 트랙 목록)
-                        if !np.album.isEmpty {
-                            AlbumTracksSection(currentTitle: np.title, artist: np.artist,
-                                               album: np.album, accent: app.accent, maxWidth: artSize)
-                                .id(np.album)
-                        }
                         // 진행바 + 경과/남은 시간 (위치 정보가 있을 때만 표시)
                         if app.playback != nil {
                             ProgressBar(app: app, accent: app.accent)

@@ -110,12 +110,6 @@ struct RemoteControlView: View {
                         } else {
                             TrackMetaView(np: np, maxWidth: artSize)
                         }
-                        // 전체 앨범 보기 (현재 앨범의 트랙 목록)
-                        if !np.album.isEmpty {
-                            AlbumTracksSection(currentTitle: np.title, artist: np.artist,
-                                               album: np.album, accent: app.accent, maxWidth: artSize)
-                                .id(np.album)
-                        }
                         // 진행바 + 경과/남은 시간 (위치 정보가 도착한 뒤에만 표시)
                         if app.playback != nil {
                             ProgressBar(app: app, accent: app.accent)
@@ -462,107 +456,5 @@ struct ProgressBar: View {
         guard t.isFinite, t >= 0 else { return "0:00" }
         let total = Int(t.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
-    }
-}
-
-/// "전체 앨범 보기" 버튼 → 현재 앨범의 전체 트랙 목록(현재 곡 강조). 앨범 단위로 캐시·접기/펼치기.
-struct AlbumTracksSection: View {
-    let currentTitle: String
-    let artist: String
-    let album: String
-    var accent: Color = .white
-    var maxWidth: CGFloat = 300
-
-    @State private var tracks: [CatalogArtworkFetcher.AlbumTrack]?
-    @State private var loading = false
-    @State private var expanded = false
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Button(action: tapped) {
-                HStack(spacing: 6) {
-                    Image(systemName: "list.bullet").font(.caption2.weight(.semibold))
-                    Text("전체 앨범 보기").font(.caption.weight(.medium))
-                    if loading {
-                        ProgressView().controlSize(.mini)
-                    } else if let tracks, !tracks.isEmpty {
-                        Text("\(tracks.count)곡").font(.caption2).foregroundStyle(.tertiary)
-                    }
-                    Spacer(minLength: 0)
-                    if let tracks, !tracks.isEmpty {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
-                    }
-                }
-                .foregroundStyle(accent)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(loading)
-
-            if expanded, let tracks {
-                if tracks.isEmpty {
-                    Text("앨범 정보를 찾지 못했습니다")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    trackList(tracks)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
-        }
-        .frame(maxWidth: maxWidth)
-    }
-
-    private func tapped() {
-        if tracks == nil {
-            loading = true
-            CatalogArtworkFetcher.shared.albumTracks(title: currentTitle, artist: artist, album: album) { result in
-                tracks = result
-                loading = false
-                withAnimation(.easeInOut(duration: 0.2)) { expanded = true }
-            }
-        } else {
-            withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
-        }
-    }
-
-    private func isCurrent(_ t: CatalogArtworkFetcher.AlbumTrack) -> Bool {
-        t.title.lowercased() == currentTitle.lowercased()
-    }
-
-    private func trackList(_ tracks: [CatalogArtworkFetcher.AlbumTrack]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
-                    ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
-                        let cur = isCurrent(tr)
-                        HStack(spacing: 8) {
-                            Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(cur ? accent : .tertiary)
-                                .frame(width: 22, alignment: .trailing)
-                            Text(tr.title)
-                                .font(.caption)
-                                .fontWeight(cur ? .semibold : .regular)
-                                .foregroundStyle(cur ? .primary : .secondary)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 8)
-                        .background(cur ? accent.opacity(0.15) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .id(idx)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            .frame(maxHeight: 200)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
-            .onAppear {
-                if let i = tracks.firstIndex(where: isCurrent) { proxy.scrollTo(i, anchor: .center) }
-            }
-        }
     }
 }
