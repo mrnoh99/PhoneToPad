@@ -18,7 +18,7 @@ struct RemoteRootView: View {
                 .tag(RemoteTab.new)
                 .tabItem { Label("새로운 음악", systemImage: "square.grid.2x2.fill") }
 
-            MusicLibraryView(app: app, net: net)
+            MusicKitLibraryView(app: app, net: net)
                 .tag(RemoteTab.library)
                 .tabItem { Label("보관함", systemImage: "square.stack.fill") }
 
