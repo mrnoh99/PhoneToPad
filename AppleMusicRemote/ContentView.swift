@@ -18,7 +18,7 @@ struct ContentView: View {
             roleContent
         }
         .preferredColorScheme(.dark)        // 항상 다크 모드
-        .tint(app.accent)                   // 앨범아트에서 추출한 포인트 컬러
+        .tint(app.themeAccent)              // Classical 이면 마룬, 아니면 앨범아트 포인트 컬러
         // 앱이 다시 활성화되면(백그라운드/잠금 복귀) 끊긴 연결을 재시도한다.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.onBecomeActive() }

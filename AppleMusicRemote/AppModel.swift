@@ -59,6 +59,18 @@ final class AppModel: ObservableObject {
     @Published var accent: Color = .white
     /// 제어할 음악 앱 (Music / Classical)
     @Published var musicSource: MusicAppSource = .music
+
+    /// Apple Music Classical 브랜드 마룬
+    static let classicalAccent = Color(red: 0.60, green: 0.16, blue: 0.29)
+
+    /// 지금 Classical 소스인지 — 플레이어는 자기 설정, 리모컨은 수신한 sourceApp 으로 판단
+    var isClassical: Bool {
+        if role == .player { return musicSource == .classical }
+        return nowPlaying?.sourceApp == MusicAppSource.classical.rawValue
+    }
+
+    /// 화면 테마 색 — Classical 이면 마룬, 아니면 앨범아트 포인트 컬러
+    var themeAccent: Color { isClassical ? Self.classicalAccent : accent }
     /// 리모컨 측 진행 위치(플레이어가 1초마다 보내옴) + 받은 시각(로컬 보간용)
     @Published var playback: PlaybackPosition?
     private var playbackReceivedAt = Date()
@@ -522,6 +534,7 @@ final class AppModel: ObservableObject {
         }
         r.repeatMode = Self.repeatCode(sp.repeatMode)
         r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
+        r.sourceApp = musicSource.rawValue   // 리모컨 외형 테마 전환용(Music/Classical)
         r.catalog = catalogByTrack.value(for: trackKey(msg))   // 카탈로그 정보가 캐시돼 있으면 함께 실어 보냄
 
         // 앨범아트 안정화: 곡별로 처음 확보한 아트를 고정해, 모든 메시지에 동일하게 싣는다(깜빡임 방지)

@@ -32,10 +32,10 @@ struct RemoteControlView: View {
     var body: some View {
         ZStack {
             // 앨범아트 색 기반 배경 그라데이션 (Apple Music 느낌)
-            LinearGradient(colors: [app.accent.opacity(0.55), app.accent.opacity(0.12), .black],
+            LinearGradient(colors: [app.themeAccent.opacity(0.55), app.themeAccent.opacity(0.12), .black],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.6), value: app.accent)
+                .animation(.easeInOut(duration: 0.6), value: app.themeAccent)
 
             GeometryReader { geo in
                 // 아이패드 가로: 왼쪽 큰 앨범아트 + 오른쪽 컨트롤 (iPad Music 앱 레이아웃)
@@ -270,7 +270,7 @@ struct RemoteControlView: View {
                 Text(net.isConnected ? "iPad" : "연결")
                     .font(.system(size: 9, weight: .semibold))
             }
-            .foregroundStyle(net.isConnected ? app.accent : .white.opacity(0.55))
+            .foregroundStyle(net.isConnected ? app.themeAccent : .white.opacity(0.55))
         }
     }
 

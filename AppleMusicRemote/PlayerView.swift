@@ -31,10 +31,10 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [app.accent.opacity(0.55), app.accent.opacity(0.12), .black],
+            LinearGradient(colors: [app.themeAccent.opacity(0.55), app.themeAccent.opacity(0.12), .black],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.6), value: app.accent)
+                .animation(.easeInOut(duration: 0.6), value: app.themeAccent)
 
             GeometryReader { geo in
                 if geo.size.width > 740 && geo.size.width > geo.size.height {
@@ -266,7 +266,7 @@ struct PlayerView: View {
                 Image(systemName: "hifispeaker.2.fill").font(.system(size: 20))
                 Text("SACD 30n").font(.system(size: 9, weight: .semibold))
             }
-            .foregroundStyle(app.accent)
+            .foregroundStyle(app.themeAccent)
         }
     }
 

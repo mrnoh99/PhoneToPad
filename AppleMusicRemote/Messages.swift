@@ -110,6 +110,8 @@ struct NowPlayingMessage: Codable, Equatable {
     var shuffleMode: Int? = nil     // 0 끔, 1 켬
     /// 라이브러리 곡에 내장된 가사(있을 때만) — Apple Music 싱크 가사는 불가
     var lyrics: String? = nil
+    /// 재생 중인 앱 소스 ("music" / "classical") — 리모컨 외형 테마 전환용
+    var sourceApp: String? = nil
     /// MusicKit/iTunes 카탈로그에서 받아온 상세 정보
     var catalog: CatalogInfo? = nil
     /// 라이브러리 곡일 때 현재 곡 / 앨범의 persistentID (라이브러리 탭에서 앨범 목차·현재 곡 표시용)
