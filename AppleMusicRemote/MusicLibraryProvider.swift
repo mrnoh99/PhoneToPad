@@ -1,5 +1,6 @@
 import Foundation
 import MediaPlayer
+import UIKit
 
 /// 플레이어(아이패드) 측: 기기의 음악 라이브러리(MPMediaQuery)를 읽어 목록을 만들고,
 /// 리모컨이 고른 항목을 systemMusicPlayer 큐로 재생한다.
@@ -137,7 +138,8 @@ final class MusicLibraryProvider {
                                subtitle: isFolder ? nil : "\(pl.count)곡",
                                count: pl.count,
                                isFolder: isFolder ? true : nil,
-                               parentID: parent != 0 ? String(parent) : nil)
+                               parentID: parent != 0 ? String(parent) : nil,
+                               artworkJPEG: isFolder ? nil : Self.thumb(pl.representativeItem))
         }
     }
 
@@ -149,6 +151,13 @@ final class MusicLibraryProvider {
         (pl.value(forProperty: "isFolder") as? NSNumber)?.boolValue ?? false
     }
 
+    /// 목록 표시용 작은 앨범아트 썸네일(payload 최소화)
+    private static func thumb(_ item: MPMediaItem?) -> Data? {
+        guard let art = item?.artwork,
+              let img = art.image(at: CGSize(width: 72, height: 72)) else { return nil }
+        return img.jpegData(compressionQuality: 0.55)
+    }
+
     private func songItem(_ item: MPMediaItem, inAlbum: Bool) -> LibraryItem {
         let artist = item.artist ?? ""
         let sub = inAlbum ? artist
@@ -157,7 +166,8 @@ final class MusicLibraryProvider {
                            title: item.title ?? "알 수 없는 곡",
                            subtitle: sub.isEmpty ? nil : sub,
                            duration: item.playbackDuration > 0 ? item.playbackDuration : nil,
-                           number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil)
+                           number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
+                           artworkJPEG: inAlbum ? nil : Self.thumb(item))
     }
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)

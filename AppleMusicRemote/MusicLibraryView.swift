@@ -18,7 +18,7 @@ struct RemoteRootView: View {
                 .tag(RemoteTab.new)
                 .tabItem { Label("새로운 음악", systemImage: "square.grid.2x2.fill") }
 
-            MusicKitLibraryView(app: app, net: net)
+            MusicLibraryView(app: app, net: net)
                 .tag(RemoteTab.library)
                 .tabItem { Label("보관함", systemImage: "square.stack.fill") }
 
@@ -291,7 +291,7 @@ private struct PlaylistTreeList: View {
                         NavigationLink(value: LibraryCollectionRef(category: .playlists, id: item.id,
                                                                    title: item.title, subtitle: item.subtitle)) {
                             LibraryRow(title: item.title, subtitle: item.subtitle,
-                                       leading: .icon("music.note.list"))
+                                       leading: .art(item.artworkJPEG))
                         }
                     }
                 }
@@ -593,7 +593,8 @@ private struct TrackList: View {
 
     private func leading(for item: LibraryItem, index: Int, current: Bool) -> LibraryRow.Leading {
         if showNumbers { return current ? .playing : .number(item.number ?? index + 1) }
-        return .icon(current ? "speaker.wave.2.fill" : "music.note")
+        if current { return .icon("speaker.wave.2.fill") }
+        return .art(item.artworkJPEG)   // 앨범아트 썸네일(없으면 음표)
     }
 
     var body: some View {
@@ -791,6 +792,7 @@ private struct LibraryRow: View {
         case icon(String)
         case number(Int)
         case playing
+        case art(Data?)
     }
 
     let title: String
@@ -838,6 +840,30 @@ private struct LibraryRow: View {
                 .font(.system(size: 14))
                 .foregroundStyle(highlight ?? .white)
                 .frame(width: 28, alignment: .trailing)
+        case .art(let data):
+            LibraryThumb(data: data)
+        }
+    }
+}
+
+/// 목록 썸네일 — 아트 데이터가 바뀔 때만 1회 디코드
+private struct LibraryThumb: View {
+    let data: Data?
+    @State private var img: UIImage?
+    var body: some View {
+        Group {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                Color.white.opacity(0.06)
+                    .overlay(Image(systemName: "music.note").font(.system(size: 16)).foregroundStyle(.secondary))
+            }
+        }
+        .frame(width: 40, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .task(id: data) {
+            let d = data
+            img = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
         }
     }
 }

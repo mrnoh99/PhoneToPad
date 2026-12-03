@@ -74,6 +74,7 @@ struct LibraryItem: Codable, Equatable, Identifiable, Hashable {
     var number: Int? = nil       // 앨범 수록곡일 때 트랙 번호
     var isFolder: Bool? = nil    // 플레이리스트 폴더 여부
     var parentID: String? = nil  // 상위 플레이리스트 폴더 ID (최상위면 nil)
+    var artworkJPEG: Data? = nil // 작은 앨범아트 썸네일(플레이리스트/곡)
 }
 
 /// 플레이어 → 리모컨: 목록 응답
