@@ -137,7 +137,7 @@ struct MusicLibraryView: View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 Picker("분류", selection: $category) {
-                    ForEach(LibraryCategory.allCases) { Text($0.label).tag($0) }
+                    ForEach(LibraryCategory.browsable) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -147,23 +147,37 @@ struct MusicLibraryView: View {
                 if category == .playlists {
                     currentPlaylistButton
                 }
+                if category == .albumLibrary {
+                    currentAlbumLink
+                }
 
                 switch category {
                 case .playlists:
                     PlaylistTreeList(app: app, net: net, parentID: nil, searchText: searchText)
+                case .albumLibrary:
+                    AlbumLibraryList(app: app, net: net, searchText: searchText)
+                case .artistLibrary:
+                    ArtistLibraryList(app: app, net: net, searchText: searchText)
+                case .songLibrary:
+                    SongLibraryList(app: app, net: net, searchText: searchText)
                 case .albums:
                     CurrentAlbumView(app: app, net: net, searchText: searchText)
                 }
             }
             .navigationTitle("라이브러리")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: category == .playlists ? "플레이리스트 검색" : "곡 검색")
+            .searchable(text: $searchText, prompt: searchPrompt)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel("새로고침")
                         .disabled(!net.isConnected)
                 }
+            }
+            .navigationDestination(for: CurrentAlbumRef.self) { _ in
+                CurrentAlbumView(app: app, net: net, searchText: "")
+                    .navigationTitle("현재 앨범")
+                    .navigationBarTitleDisplayMode(.inline)
             }
             .navigationDestination(for: PlaylistFolderRef.self) { ref in
                 PlaylistFolderScreen(app: app, net: net, ref: ref)
@@ -205,6 +219,36 @@ struct MusicLibraryView: View {
         } message: {
             Text(currentPlaylistError ?? "")
         }
+    }
+
+    private var searchPrompt: String {
+        switch category {
+        case .playlists: return "플레이리스트 검색"
+        case .albumLibrary: return "앨범 검색"
+        case .artistLibrary: return "아티스트 검색"
+        case .songLibrary, .albums: return "곡 검색"
+        }
+    }
+
+    /// 지금 재생 중인 곡의 앨범(목차)을 여는 버튼
+    private var currentAlbumLink: some View {
+        NavigationLink(value: CurrentAlbumRef()) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform")
+                Text("현재 재생 중인 앨범").font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(app.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(!net.isConnected)
+        .opacity(net.isConnected ? 1 : 0.4)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
     }
 
     /// 지금 재생 중인 플레이리스트를 다시 여는 버튼
@@ -256,9 +300,14 @@ struct MusicLibraryView: View {
             app.requestLibrary(.playlistTree, force: true)
         case .albums:
             app.requestCurrent(.albums)
+        default:
+            app.requestLibrary(LibraryRequest(category: category), force: true)
         }
     }
 }
+
+/// '현재 재생 중인 앨범' 화면으로 이동하기 위한 값
+struct CurrentAlbumRef: Hashable {}
 
 extension LibraryRequest {
     /// 전체 플레이리스트(폴더 포함) 목록 요청
@@ -599,7 +648,7 @@ private struct CurrentAlbumView: View {
 }
 
 /// 곡 목록. 현재 재생 중인 곡은 포인트 컬러 + 스피커 아이콘으로 표시한다.
-private struct TrackList: View {
+struct TrackList: View {
     @ObservedObject var app: AppModel
     let items: [LibraryItem]
     let searchText: String

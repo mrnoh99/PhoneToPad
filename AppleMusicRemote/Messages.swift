@@ -100,14 +100,22 @@ struct EnqueueRequest: Codable, Equatable {
 /// 라이브러리 목록 분류
 enum LibraryCategory: String, Codable, CaseIterable, Identifiable {
     case playlists
-    case albums      // 현재 재생 중인 곡의 앨범 수록곡
+    case albums      // 현재 재생 중인 곡의 앨범 수록곡 / 앨범 상세(collectionID)
+    case albumLibrary   // 보관함 전체 앨범 목록
+    case artistLibrary  // 보관함 전체 아티스트 목록 / 아티스트의 곡(collectionID)
+    case songLibrary    // 보관함 전체 곡 목록 (재생은 collectionID "all" + itemID)
 
     var id: String { rawValue }
+
+    /// 보관함 탭에서 고를 수 있는 분류
+    static let browsable: [LibraryCategory] = [.playlists, .albumLibrary, .artistLibrary, .songLibrary]
 
     var label: String {
         switch self {
         case .playlists: return "플레이리스트"
-        case .albums:    return "앨범"
+        case .albums, .albumLibrary: return "앨범"
+        case .artistLibrary: return "아티스트"
+        case .songLibrary: return "곡"
         }
     }
 }

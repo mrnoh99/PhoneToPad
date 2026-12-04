@@ -15,12 +15,71 @@ final class ThumbStore: ObservableObject {
     /// 실제 전송 (AppModel 이 연결)
     var send: (([String]) -> Void)?
 
+    init() {
+        DispatchQueue.global(qos: .utility).async { Self.trimDisk() }
+    }
+
+    // MARK: - 디스크 캐시 (오프라인에서도 썸네일 표시)
+
+    private static let maxAge: TimeInterval = 7 * 24 * 3600     // 7일이 지나면 새로 받는다
+    private static let diskDir: URL? = {
+        guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = base.appendingPathComponent("thumbs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static func fileURL(_ id: String) -> URL? {
+        let safe = String(id.map { $0.isLetter || $0.isNumber ? $0 : "_" })
+        return diskDir?.appendingPathComponent(safe + ".jpg")
+    }
+
+    private static func diskRead(_ id: String) -> Data? {
+        guard let url = fileURL(id),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attrs[.modificationDate] as? Date,
+              Date().timeIntervalSince(modified) < maxAge else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private static func diskWrite(_ entries: [(String, Data)]) {
+        DispatchQueue.global(qos: .utility).async {
+            for (id, data) in entries {
+                if let url = fileURL(id) { try? data.write(to: url, options: .atomic) }
+            }
+        }
+    }
+
+    /// 40MB 를 넘으면 오래된 것부터 지워 20MB 이하로 줄인다.
+    private static func trimDisk() {
+        guard let dir = diskDir,
+              let urls = try? FileManager.default.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) else { return }
+        var files = urls.compactMap { url -> (URL, Date, Int)? in
+            guard let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+            return (url, v.contentModificationDate ?? .distantPast, v.fileSize ?? 0)
+        }
+        var total = files.reduce(0) { $0 + $1.2 }
+        guard total > 40 * 1024 * 1024 else { return }
+        files.sort { $0.1 < $1.1 }
+        for f in files where total > 20 * 1024 * 1024 {
+            try? FileManager.default.removeItem(at: f.0)
+            total -= f.2
+        }
+    }
+
     func data(for id: String) -> Data? { images[id] }
 
     /// 화면에 보이는 행이 호출
     func request(_ id: String) {
         guard !requested.contains(id) else { return }
         requested.insert(id)
+        // 디스크에 최근 받아 둔 것이 있으면 네트워크 없이 바로 쓴다(오프라인에서도 표시)
+        if let cached = Self.diskRead(id) {
+            received.insert(id)
+            images[id] = cached
+            return
+        }
         batch.append(id)
         guard !flushScheduled else { return }
         flushScheduled = true
@@ -39,11 +98,13 @@ final class ThumbStore: ObservableObject {
 
     func receive(_ entries: [ThumbEntry]) {
         var next = images
+        var toDisk: [(String, Data)] = []
         for e in entries {
             received.insert(e.id)
-            if let d = e.jpeg { next[e.id] = d }
+            if let d = e.jpeg { next[e.id] = d; toDisk.append((e.id, d)) }
         }
         images = next
+        if !toDisk.isEmpty { Self.diskWrite(toDisk) }
     }
 
     /// 재연결 시: 요청했지만 응답을 못 받은 것만 다시 요청한다(이미 받은 이미지는 유지).

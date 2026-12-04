@@ -69,4 +69,15 @@ final class MessagesTests: XCTestCase {
         XCTAssertTrue(AudioOutputInfo(portType: "USBAudio").isUSB)
         XCTAssertFalse(AudioOutputInfo(portType: "Speaker").isUSB)
     }
+
+    func testLibraryCategories() throws {
+        XCTAssertEqual(LibraryCategory.browsable.map(\.label), ["플레이리스트", "앨범", "아티스트", "곡"])
+        for c in LibraryCategory.allCases {
+            XCTAssertEqual(try roundTrip(LibraryRequest(category: c)).category, c)
+        }
+        // 와이어 값 고정(두 기기 빌드 호환)
+        XCTAssertEqual(LibraryCategory.songLibrary.rawValue, "songLibrary")
+        XCTAssertEqual(LibraryCategory.albumLibrary.rawValue, "albumLibrary")
+        XCTAssertEqual(LibraryCategory.artistLibrary.rawValue, "artistLibrary")
+    }
 }

@@ -10,7 +10,7 @@ import UIKit
 final class MusicLibraryProvider {
 
     /// 한 번에 보내는 최대 항목 수(네트워크 패킷 크기 제한용)
-    static let maxItems = 3000
+    static let maxItems = 10000
     /// 카탈로그 항목/컬렉션 ID 접두어
     static let storePrefix = "store:"
 
@@ -66,6 +66,8 @@ final class MusicLibraryProvider {
                     guard let self else { return }
                     finish(self.currentPlaylist(request, snapshot))
                 }
+            default:
+                finish(self.message(request, []))   // 전체 목록 분류에는 '현재' 개념이 없다
             }
             return
         }
@@ -108,6 +110,9 @@ final class MusicLibraryProvider {
             switch request.category {
             case .playlists: all = playlistTree()
             case .albums:    all = []      // 앨범은 current 또는 collectionID 로 요청
+            case .albumLibrary:  all = albumLibraryItems()
+            case .artistLibrary: all = artistLibraryItems()
+            case .songLibrary:   all = songLibraryItems()
             }
         }
         return message(request, all)
@@ -177,9 +182,15 @@ final class MusicLibraryProvider {
                 }
                 return ThumbEntry(id: id, jpeg: Self.thumb(pl.representativeItem))
             }
-            let q = MPMediaQuery.songs()
-            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
-            return ThumbEntry(id: id, jpeg: Self.thumb(q.items?.first))
+            func firstItem(_ property: String) -> MPMediaItem? {
+                let q = MPMediaQuery.songs()
+                q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: property))
+                return q.items?.first
+            }
+            let item = firstItem(MPMediaItemPropertyPersistentID)
+                ?? firstItem(MPMediaItemPropertyAlbumPersistentID)
+                ?? firstItem(MPMediaItemPropertyArtistPersistentID)
+            return ThumbEntry(id: id, jpeg: Self.thumb(item))
         }
     }
 
@@ -222,8 +233,19 @@ final class MusicLibraryProvider {
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)
     private func collectionItems(category: LibraryCategory, id: String) -> [MPMediaItem]? {
+        if category == .songLibrary { return sortedLibrarySongs() }   // id 는 "all"
         guard let pid = UInt64(id) else { return nil }
         switch category {
+        case .artistLibrary:
+            let q = MPMediaQuery.songs()
+            q.addFilterPredicate(MPMediaPropertyPredicate(value: NSNumber(value: pid),
+                                                          forProperty: MPMediaItemPropertyArtistPersistentID))
+            return (q.items ?? []).sorted {
+                ($0.albumTitle ?? "", $0.discNumber, $0.albumTrackNumber)
+                    < ($1.albumTitle ?? "", $1.discNumber, $1.albumTrackNumber)
+            }
+        case .albumLibrary, .songLibrary:
+            return nil
         case .playlists:
             return playlist(id: pid)?.items
         case .albums:
@@ -245,6 +267,40 @@ final class MusicLibraryProvider {
         return (q.items ?? []).sorted {
             ($0.discNumber, $0.albumTrackNumber) < ($1.discNumber, $1.albumTrackNumber)
         }
+    }
+
+    // MARK: - 보관함 전체 목록 (앨범 · 아티스트 · 곡)
+
+    /// 전체 앨범(제목순). 썸네일은 화면에 보일 때 따로 받는다.
+    private func albumLibraryItems() -> [LibraryItem] {
+        (MPMediaQuery.albums().collections ?? []).compactMap { c in
+            guard let rep = c.representativeItem, rep.albumPersistentID != 0 else { return nil }
+            return LibraryItem(id: String(rep.albumPersistentID),
+                               title: rep.albumTitle ?? "알 수 없는 앨범",
+                               subtitle: rep.albumArtist ?? rep.artist,
+                               count: c.count)
+        }
+    }
+
+    /// 전체 아티스트
+    private func artistLibraryItems() -> [LibraryItem] {
+        (MPMediaQuery.artists().collections ?? []).compactMap { c in
+            guard let rep = c.representativeItem, rep.artistPersistentID != 0 else { return nil }
+            return LibraryItem(id: String(rep.artistPersistentID),
+                               title: rep.artist ?? "알 수 없는 아티스트",
+                               subtitle: "\(c.count)곡",
+                               count: c.count)
+        }
+    }
+
+    private func sortedLibrarySongs() -> [MPMediaItem] {
+        (MPMediaQuery.songs().items ?? []).sorted {
+            ($0.title ?? "").localizedStandardCompare($1.title ?? "") == .orderedAscending
+        }
+    }
+
+    private func songLibraryItems() -> [LibraryItem] {
+        sortedLibrarySongs().map { songItem($0, inAlbum: false) }
     }
 
     // MARK: - 현재 앨범

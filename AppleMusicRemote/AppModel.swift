@@ -159,7 +159,7 @@ final class AppModel: ObservableObject {
         let savedSource = UserDefaults.standard.string(forKey: "musicSource") ?? MusicAppSource.music.rawValue
         musicSource = MusicAppSource(rawValue: savedSource) ?? .music
         music.preferredSource = musicSource
-        loadCachedPlaylistTree()
+        if role != .player { loadCachedLists() }
         wire()
         resumeNetworkingIfNeeded()
     }
@@ -168,23 +168,27 @@ final class AppModel: ObservableObject {
 
     /// 디스크에서 불러온 뒤 아직 플레이어에게 새로 받지 않은 요청 — 연결되면 다시 받아 갱신한다.
     private var staleCachedRequests: Set<LibraryRequest> = []
-    private static var playlistCacheURL: URL? {
+    private static func cacheURL(_ category: LibraryCategory) -> URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("playlistTree.cache.json")
+            .appendingPathComponent("library.\(category.rawValue).cache.json")
     }
 
-    private func loadCachedPlaylistTree() {
-        guard let url = Self.playlistCacheURL,
-              let data = try? Data(contentsOf: url),
-              let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
-              list.request == .playlistTree, list.error == nil, !list.items.isEmpty else { return }
-        libraryLists[.playlistTree] = list
-        staleCachedRequests.insert(.playlistTree)
+    /// 마지막으로 받은 전체 목록(플레이리스트·앨범·아티스트·곡)을 디스크에서 불러온다.
+    private func loadCachedLists() {
+        for cat in LibraryCategory.browsable {
+            let req = LibraryRequest(category: cat)
+            guard let url = Self.cacheURL(cat), let data = try? Data(contentsOf: url),
+                  let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
+                  list.request == req, list.error == nil, !list.items.isEmpty else { continue }
+            libraryLists[req] = list
+            staleCachedRequests.insert(req)
+        }
     }
 
-    private func saveCachedPlaylistTree(_ list: LibraryListMessage) {
-        guard list.request == .playlistTree, list.error == nil, !list.items.isEmpty,
-              let url = Self.playlistCacheURL else { return }
+    private func saveCachedList(_ list: LibraryListMessage) {
+        let req = list.request
+        guard req.collectionID == nil, req.current != true, LibraryCategory.browsable.contains(req.category),
+              list.error == nil, !list.items.isEmpty, let url = Self.cacheURL(req.category) else { return }
         DispatchQueue.global(qos: .utility).async {
             if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
         }
@@ -339,7 +343,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.libraryLists[list.request] = list
             self.staleCachedRequests.remove(list.request)
-            self.saveCachedPlaylistTree(list)
+            self.saveCachedList(list)
             self.libraryLoading.remove(list.request)
             self.libraryLoadingTokens[list.request] = nil
             // '현재' 요청의 결과는 찾아낸 컬렉션 ID 로도 캐시해 상세 화면이 바로 쓰게 한다.
