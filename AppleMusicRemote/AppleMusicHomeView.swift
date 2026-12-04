@@ -68,7 +68,7 @@ struct AppleMusicHomeView: View {
                         ForEach(sections) { section in
                             Section(section.title) {
                                 ForEach(section.rows) { row in
-                                    Button { row.play() } label: { HomeRowView(row: row) }
+                                    Button { Haptics.light(); row.play() } label: { HomeRowView(row: row) }
                                         .buttonStyle(.plain)
                                 }
                             }
@@ -328,7 +328,7 @@ private struct HomeCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(section.rows) { row in
-                        Button { row.play() } label: { HomeCard(row: row, size: featured ? 250 : 150) }
+                        Button { Haptics.light(); row.play() } label: { HomeCard(row: row, size: featured ? 250 : 150) }
                             .buttonStyle(.plain)
                     }
                 }

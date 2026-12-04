@@ -236,6 +236,7 @@ struct RemoteControlView: View {
             Image(systemName: "speaker.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
             AccentSlider(value: $volume, accent: .white) { editing in
                 draggingVolume = editing
+                if editing { Haptics.light() }   // 손을 댄 순간(슬라이더를 잡음). 뗄 때는 sendVolume 이 울린다
                 if !editing { app.sendVolume(volume, final: true) }
             }
             Image(systemName: "speaker.wave.3.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
@@ -254,7 +255,7 @@ struct RemoteControlView: View {
 
     /// 지금 곡의 앨범으로 이동 (보관함의 앨범 화면)
     private var albumButton: some View {
-        Button { app.openCurrentAlbum() } label: {
+        Button { Haptics.light(); app.openCurrentAlbum() } label: {
             VStack(spacing: 2) {
                 Image(systemName: "square.stack").font(.system(size: 20))
                 Text("앨범").font(.system(size: 9, weight: .semibold))
@@ -269,7 +270,7 @@ struct RemoteControlView: View {
     private var bottomRow: some View {
         HStack {
             Spacer()
-            Button { showLyrics = true } label: {
+            Button { Haptics.light(); showLyrics = true } label: {
                 Image(systemName: "quote.bubble").font(.system(size: 20))
             }
             .buttonStyle(.plain)
@@ -282,7 +283,7 @@ struct RemoteControlView: View {
             Spacer()
 
             // Apple Music 처럼 이 위치는 재생 대기열 (보관함으로 가려면 옆의 '앨범' 버튼)
-            Button { showQueue = true } label: {
+            Button { Haptics.light(); showQueue = true } label: {
                 Image(systemName: "list.bullet").font(.system(size: 20))
             }
             .accessibilityLabel("재생 대기열")
@@ -634,7 +635,7 @@ struct ProgressBar: View {
                                 dragFraction = Double(min(max(g.location.x / w, 0), 1))
                             }
                             .onEnded { _ in
-                                if let f = dragFraction, dur > 0 { app.sendSeek(to: f * dur) }
+                                if let f = dragFraction, dur > 0 { app.sendSeek(to: f * dur); Haptics.light() }
                                 dragFraction = nil
                             }
                     )

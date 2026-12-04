@@ -241,6 +241,7 @@ struct PlayerView: View {
             Image(systemName: "speaker.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))
             AccentSlider(value: $volume, accent: .white) { editing in
                 draggingVolume = editing
+                if editing { Haptics.light() }
                 if !editing { app.volume.setVolume(volume) }
             }
             Image(systemName: "speaker.wave.3.fill").font(.footnote).foregroundStyle(.white.opacity(0.5))

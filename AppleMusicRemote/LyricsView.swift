@@ -120,7 +120,7 @@ private struct SyncedLyricsView: View {
                                 .scaleEffect(isCurrent ? 1.0 : 0.97, anchor: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
-                                .onTapGesture { app.sendSeek(to: line.time) }   // 그 줄로 이동
+                                .onTapGesture { Haptics.light(); app.sendSeek(to: line.time) }   // 그 줄로 이동
                                 .id(line.id)
                         }
                     }

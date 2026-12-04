@@ -33,6 +33,7 @@ struct BrowseRows: View, Equatable {
                 LibraryRow(title: item.title, subtitle: item.subtitle,
                            leading: .thumb(id: item.id, store: thumbs, placeholder: placeholder))
             }
+            .simultaneousGesture(TapGesture().onEnded { Haptics.light() })
         }
         .listStyle(.plain)
         .bottomClearance()

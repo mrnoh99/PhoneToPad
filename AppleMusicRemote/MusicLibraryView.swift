@@ -36,6 +36,7 @@ struct RemoteRootView: View {
                 .tag(RemoteTab.sacd)
                 .tabItem { Label("리모콘", systemImage: "av.remote") }
         }
+        .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
         .sheet(isPresented: $app.showNowPlaying) {
             RemoteControlView(app: app, net: net)
                 .presentationDetents([.large])
@@ -118,7 +119,7 @@ struct MiniPlayerBar: View {
                         .padding(6)
                 }
             }
-            .onTapGesture { app.showNowPlaying = true }
+            .onTapGesture { Haptics.light(); app.showNowPlaying = true }
             .task(id: np.artworkJPEG) {
                 let d = np.artworkJPEG
                 art = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
@@ -230,6 +231,7 @@ struct MusicLibraryView: View {
         }
         .onChange(of: category) { _, new in
             searchText = ""
+            Haptics.selection()
             UserDefaults.standard.set(new.rawValue, forKey: "libraryCategory")
         }
         // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
@@ -270,6 +272,7 @@ struct MusicLibraryView: View {
     }
 
     private func setSort(_ sort: LibrarySort, for category: LibraryCategory) {
+        Haptics.selection()
         sortRaw[category.rawValue] = sort.rawValue
         UserDefaults.standard.set(sort.rawValue, forKey: "librarySort.\(category.rawValue)")
     }
@@ -436,12 +439,14 @@ private struct PlaylistTreeList: View {
                                        subtitle: "\(childCount(of: item.id, in: list.items))개 항목",
                                        leading: .thumb(id: item.id, store: app.thumbs, placeholder: "folder"))
                         }
+                        .simultaneousGesture(TapGesture().onEnded { Haptics.light() })
                     } else {
                         NavigationLink(value: LibraryCollectionRef(category: .playlists, id: item.id,
                                                                    title: item.title, subtitle: item.subtitle)) {
                             LibraryRow(title: item.title, subtitle: item.subtitle,
                                        leading: .thumb(id: item.id, store: app.thumbs, placeholder: "music.note.list"))
                         }
+                        .simultaneousGesture(TapGesture().onEnded { Haptics.light() })
                     }
                 }
                 .listStyle(.plain)
@@ -778,6 +783,7 @@ private struct CurrentAlbumView: View {
 
     /// 전체 앨범 ↔ 라이브러리 목록 전환. 아직 못 받았으면 받아 온다.
     private func toggleFullAlbum() {
+        Haptics.light()
         if showFull {
             userChoseList = true
             withAnimation(.easeInOut(duration: 0.2)) { showFull = false }
@@ -865,7 +871,7 @@ struct TrackList: View {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
                         let current = item.id == cid
                         HStack(spacing: 0) {
-                            Button { onSelect(item) } label: {
+                            Button { Haptics.light(); onSelect(item) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
                                            highlight: current ? accent : nil)
