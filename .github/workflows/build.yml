@@ -5,9 +5,27 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 같은 브랜치에 새 푸시가 오면 이전 실행은 취소 — 대기열이 쌓여 확인이 늦어지는 것을 막는다.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # 앱의 순수 로직(프로토콜 · LAN 프레임 암호화 · 내 순서) 단위 테스트
+  test:
+    name: Logic tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: swift test
+        run: swift test --package-path LogicTests
+
   build:
     runs-on: macos-15
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

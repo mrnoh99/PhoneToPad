@@ -19,6 +19,8 @@ final class MultipeerService: NSObject, ObservableObject {
     @Published var nearbyMatchCount: Int = 0
     /// 지금 쓰는 전송 경로: "LAN(TCP)" 직접 연결 / "Multipeer" / "" (연결 없음)
     @Published var transportName: String = ""
+    /// LAN 직접 연결의 진단 상태 문구 (진단 화면 표시용)
+    @Published var lanStatus: String = ""
     /// 같은 LAN 의 직접 TCP 연결 (Network.framework). 가능하면 우선 사용하고 Multipeer 는 폴백.
     private let lan = LANTransport()
     /// 리모컨: 마지막 왕복 지연(ms). 플레이어의 메인 스레드 처리 시간까지 포함한다.
@@ -80,6 +82,7 @@ final class MultipeerService: NSObject, ObservableObject {
             }
         }
         lan.onData = { [weak self] data in self?.handleIncoming(data) }
+        lan.onStatus = { [weak self] text in self?.runOnMain { self?.lanStatus = text } }
     }
 
     private func makeSession() {
@@ -207,7 +210,7 @@ final class MultipeerService: NSObject, ObservableObject {
                                       with: reliable ? .reliable : .unreliable)
                 Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
             } catch {
-                print("[MP] send 실패: \(error)")
+                AppLog.shared.add("MP", "send 실패: \(error.localizedDescription)")
             }
         }
     }

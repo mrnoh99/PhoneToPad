@@ -1,39 +1,41 @@
 import Foundation
 import Network
-import CryptoKit
 
 /// 같은 LAN 에서 아이폰 ↔ 아이패드를 직접 잇는 TCP 전송 (Network.framework).
 ///
 /// Multipeer 보다 지연이 낮고 안정적이라 가능할 때 우선 사용하고, 안 되면 Multipeer 가 그대로 폴백한다.
 /// - 탐색: Bonjour(`_phonetopad._tcp`). 플레이어가 광고하고 리모컨이 찾는다. TXT 의 PIN 해시로 같은 PIN 끼리만 연결.
-/// - 보안: PIN 에서 파생한 키로 모든 프레임을 AES-GCM 암호화/인증. 복호화에 실패하면(=PIN 불일치) 즉시 끊는다.
-/// - 프레임: [4바이트 길이][AES-GCM combined]. 평문 첫 바이트 = 1(hello) / 2(데이터).
+/// - 보안/프레임: `LANFrameCodec` (PIN 파생키 AES-GCM). 복호화에 실패하면(=PIN 불일치) 즉시 끊는다.
 /// - 모든 콜백은 메인 큐에서 호출된다.
 final class LANTransport {
     static let serviceType = "_phonetopad._tcp"
-    private static let maxFrame = 16 * 1024 * 1024
-    private static let tagHello: UInt8 = 1
-    private static let tagData: UInt8 = 2
 
     /// 상대와 인증까지 끝나 데이터를 주고받을 수 있게 됨
     var onReady: ((String) -> Void)?
     /// 연결이 끊김
     var onClosed: (() -> Void)?
     var onData: ((Data) -> Void)?
+    /// 진단용 상태 문구 변화 ("광고 중", "PIN 불일치 가능" 등)
+    var onStatus: ((String) -> Void)?
 
     private(set) var isReady = false
     private(set) var peerName: String?
 
     private var role: DeviceRole = .unset
     private var deviceName = ""
-    private var key = SymmetricKey(size: .bits256)
-    private var token = ""
+    private var lastCode = ""
+    private var codec = LANFrameCodec(code: "")
 
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var connection: NWConnection?
     private var reconnectScheduled = false
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
+
+    private func setStatus(_ text: String) {
+        onStatus?(text)
+        AppLog.shared.add("LAN", text)
+    }
 
     // MARK: - 시작/정지
 
@@ -42,7 +44,8 @@ final class LANTransport {
         guard role != .unset else { return }
         self.role = role
         self.deviceName = deviceName
-        deriveKey(code: code)
+        lastCode = code
+        codec = LANFrameCodec(code: code)
         generation += 1
         switch role {
         case .player: startListening()
@@ -67,9 +70,7 @@ final class LANTransport {
     /// 다시 검색: 연결과 탐색을 새로 시작
     func restart() {
         guard role != .unset else { return }
-        let r = role, name = deviceName
-        let code = lastCode
-        start(role: r, code: code, deviceName: name)
+        start(role: role, code: lastCode, deviceName: deviceName)
     }
 
     /// 포그라운드 복귀 등: 끊겨 있으면 다시 시도
@@ -81,19 +82,6 @@ final class LANTransport {
             if browser == nil { startBrowsing() } else { tryConnectFromResults() }
         case .unset: break
         }
-    }
-
-    private var lastCode = ""
-
-    private func deriveKey(code: String) {
-        let trimmed = code.trimmingCharacters(in: .whitespaces)
-        lastCode = code
-        // PIN 무차별 대입을 조금이라도 어렵게 하려고 SHA256 을 반복(키 늘이기)
-        var digest = Data(SHA256.hash(data: Data("ptp-lan-v1:\(trimmed)".utf8)))
-        for _ in 0..<20_000 { digest = Data(SHA256.hash(data: digest)) }
-        key = SymmetricKey(data: digest)
-        let id = SHA256.hash(data: Data("ptp-lan-id:\(trimmed)".utf8))
-        token = String(id.map { String(format: "%02x", $0) }.joined().prefix(12))
     }
 
     private static func makeParameters() -> NWParameters {
@@ -108,6 +96,14 @@ final class LANTransport {
         return p
     }
 
+    /// Bonjour/로컬 네트워크 권한 거부는 DNS 오류 -65570(PolicyDenied) 로 나타난다.
+    private static func describe(_ error: NWError) -> String {
+        if case .dns(let code) = error, code == -65570 {
+            return "로컬 네트워크 권한이 거부됨 — 설정 › 개인정보 보호 › 로컬 네트워크에서 PhoneToPad 를 켜세요"
+        }
+        return error.localizedDescription
+    }
+
     // MARK: - 플레이어: 광고 + 수락
 
     private func startListening() {
@@ -117,25 +113,32 @@ final class LANTransport {
             // Bonjour 이름은 63바이트 제한 — 기기 이름(한글 등)을 쓰지 않고 ASCII 로만 만든다.
             l.service = NWListener.Service(name: "PhoneToPad-\(UUID().uuidString.prefix(8))",
                                            type: Self.serviceType,
-                                           txtRecord: NWTXTRecord(["t": token]))
+                                           txtRecord: NWTXTRecord(["t": codec.token]))
             l.newConnectionHandler = { [weak self] conn in
                 guard let self, gen == self.generation else { conn.cancel(); return }
                 self.accept(conn)
             }
             l.stateUpdateHandler = { [weak self] state in
                 guard let self, gen == self.generation else { return }
-                if case .failed = state {
+                switch state {
+                case .ready:
+                    self.setStatus("광고 중 — 리모컨을 기다리는 중")
+                case .waiting(let e):
+                    self.setStatus("대기: " + Self.describe(e))
+                case .failed(let e):
+                    self.setStatus("광고 실패: " + Self.describe(e) + " (2초 뒤 재시도)")
                     self.listener?.cancel(); self.listener = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                         guard let self, gen == self.generation, self.listener == nil else { return }
                         self.startListening()
                     }
+                default: break
                 }
             }
             listener = l
             l.start(queue: .main)
         } catch {
-            print("[LAN] listener 시작 실패: \(error)")
+            setStatus("광고 시작 실패: \(error.localizedDescription)")
         }
     }
 
@@ -145,6 +148,7 @@ final class LANTransport {
         adopt(conn)
         conn.start(queue: .main)
         armHelloTimeout(conn)
+        setStatus("리모컨이 접속 — 인증 중")
     }
 
     // MARK: - 리모컨: 탐색 + 접속
@@ -159,12 +163,19 @@ final class LANTransport {
         }
         b.stateUpdateHandler = { [weak self] state in
             guard let self, gen == self.generation else { return }
-            if case .failed = state {
+            switch state {
+            case .ready:
+                self.setStatus("탐색 중 — 같은 PIN 의 플레이어를 찾는 중")
+            case .waiting(let e):
+                self.setStatus("대기: " + Self.describe(e))
+            case .failed(let e):
+                self.setStatus("탐색 실패: " + Self.describe(e) + " (2초 뒤 재시도)")
                 self.browser?.cancel(); self.browser = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     guard let self, gen == self.generation, self.browser == nil else { return }
                     self.startBrowsing()
                 }
+            default: break
             }
         }
         browser = b
@@ -174,11 +185,12 @@ final class LANTransport {
     private func tryConnectFromResults() {
         guard role == .remote, connection == nil, let browser else { return }
         for r in browser.browseResults {
-            guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == token else { continue }
+            guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == codec.token else { continue }
             let conn = NWConnection(to: r.endpoint, using: Self.makeParameters())
             adopt(conn)
             conn.start(queue: .main)
             armHelloTimeout(conn)
+            setStatus("플레이어 발견 — 접속 중")
             return
         }
     }
@@ -203,9 +215,12 @@ final class LANTransport {
             guard let self, let conn, gen == self.generation, conn === self.connection else { return }
             switch state {
             case .ready:
-                if self.role == .remote { self.sendFrame(tag: Self.tagHello, payload: Data(self.deviceName.utf8), on: conn) }
+                if self.role == .remote { self.sendFrame(tag: LANFrameCodec.tagHello, payload: Data(self.deviceName.utf8), on: conn) }
                 self.receiveFrame(on: conn)
-            case .failed, .cancelled:
+            case .failed(let e):
+                self.setStatus("연결 실패: " + Self.describe(e))
+                self.drop(conn, notify: true)
+            case .cancelled:
                 self.drop(conn, notify: true)
             default:
                 break
@@ -219,6 +234,7 @@ final class LANTransport {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak conn] in
             guard let self, let conn, gen == self.generation,
                   conn === self.connection, !self.isReady else { return }
+            self.setStatus("인증 시간 초과 — 두 기기의 PIN 이 같은지 확인하세요")
             self.drop(conn, notify: true)
         }
     }
@@ -240,17 +256,12 @@ final class LANTransport {
     /// LAN 연결이 준비돼 있으면 보내고 true, 아니면 false(호출자가 Multipeer 로 폴백).
     func send(_ data: Data) -> Bool {
         guard isReady, let conn = connection else { return false }
-        sendFrame(tag: Self.tagData, payload: data, on: conn)
+        sendFrame(tag: LANFrameCodec.tagData, payload: data, on: conn)
         return true
     }
 
     private func sendFrame(tag: UInt8, payload: Data, on conn: NWConnection) {
-        var plain = Data([tag])
-        plain.append(payload)
-        guard let sealed = try? AES.GCM.seal(plain, using: key).combined else { return }
-        var n = UInt32(sealed.count).bigEndian
-        var frame = Data(bytes: &n, count: 4)
-        frame.append(sealed)
+        guard let frame = codec.encode(tag: tag, payload: payload) else { return }
         conn.send(content: frame, completion: .contentProcessed { [weak self, weak conn] error in
             if error != nil, let self, let conn { self.drop(conn, notify: true) }
         })
@@ -259,9 +270,9 @@ final class LANTransport {
     private func receiveFrame(on conn: NWConnection) {
         conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self, weak conn] head, _, _, error in
             guard let self, let conn, conn === self.connection else { return }
-            guard error == nil, let head, head.count == 4 else { self.drop(conn, notify: true); return }
-            let len = Int(head.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
-            guard len > 28, len <= Self.maxFrame else { self.drop(conn, notify: true); return }
+            guard error == nil, let head, let len = LANFrameCodec.length(fromHeader: head) else {
+                self.drop(conn, notify: true); return
+            }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in
                 guard let self, let conn, conn === self.connection else { return }
                 guard error == nil, let body, body.count == len, self.handleFrame(body, on: conn) else {
@@ -274,20 +285,21 @@ final class LANTransport {
 
     /// false 면 연결을 끊는다(복호화 실패 = PIN 불일치/변조, 프로토콜 위반).
     private func handleFrame(_ body: Data, on conn: NWConnection) -> Bool {
-        guard let box = try? AES.GCM.SealedBox(combined: body),
-              let plain = try? AES.GCM.open(box, using: key),
-              let tag = plain.first else { return false }
-        let payload = Data(plain.dropFirst())
+        guard let (tag, payload) = codec.decode(body: body) else {
+            setStatus("복호화 실패 — PIN 불일치 또는 손상된 데이터")
+            return false
+        }
         switch tag {
-        case Self.tagHello:
+        case LANFrameCodec.tagHello:
             guard !isReady else { return true }
             let name = String(decoding: payload, as: UTF8.self)
             isReady = true
             peerName = name.isEmpty ? "상대 기기" : name
-            if role == .player { sendFrame(tag: Self.tagHello, payload: Data(deviceName.utf8), on: conn) }
+            if role == .player { sendFrame(tag: LANFrameCodec.tagHello, payload: Data(deviceName.utf8), on: conn) }
+            setStatus("연결됨 — \(peerName ?? "상대 기기")")
             onReady?(peerName ?? "상대 기기")
             return true
-        case Self.tagData:
+        case LANFrameCodec.tagData:
             guard isReady else { return false }
             onData?(payload)
             return true

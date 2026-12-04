@@ -13,6 +13,7 @@ struct RemoteControlView: View {
     /// 탭 직후 재생/일시정지 아이콘을 바로 바꾸기 위한 낙관적 상태
     @State private var playOverride: Bool?
     @State private var showLyrics = false
+    @State private var showDiag = false
     @State private var showDetail = false
 
     private var isPlaying: Bool { playOverride ?? app.nowPlaying?.isPlaying ?? false }
@@ -69,6 +70,7 @@ struct RemoteControlView: View {
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
+        .sheet(isPresented: $showDiag) { DiagnosticsView(net: net) }
         .onChange(of: app.nowPlaying?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }
@@ -286,6 +288,7 @@ struct RemoteControlView: View {
                 ForEach(net.netSummaryLines, id: \.self) { Text($0) }
             }
             Divider()
+            Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
             Button(role: .destructive) { app.resetRole() } label: { Label("역할 변경", systemImage: "arrow.left.arrow.right") }
         } label: {

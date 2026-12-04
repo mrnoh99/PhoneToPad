@@ -95,6 +95,7 @@ extension AppModel {
     func handleAck(_ ack: AckMessage) {
         let name = ack.title ?? ""
         guard ack.ok else {
+            AppLog.shared.add("ack", "\(ack.command.rawValue) 실패: \(ack.message ?? "사유 없음")")
             showToast("⚠️ 실패" + (ack.message.map { ": \($0)" } ?? ""))
             return
         }
@@ -119,14 +120,7 @@ extension AppModel {
 
     /// 저장된 내 순서를 적용한 목록(새로 생긴 곡은 뒤에, 사라진 곡은 무시)
     func ordered(_ items: [LibraryItem], key: String) -> [LibraryItem] {
-        guard let order = customOrders[key], !order.isEmpty else { return items }
-        var pos: [String: Int] = [:]
-        for (i, id) in order.enumerated() where pos[id] == nil { pos[id] = i }
-        return items.enumerated().sorted { a, b in
-            let pa = pos[a.element.id] ?? Int.max
-            let pb = pos[b.element.id] ?? Int.max
-            return pa != pb ? pa < pb : a.offset < b.offset
-        }.map { $0.element }
+        CustomOrder.apply(items, order: customOrders[key], id: { $0.id })
     }
 
     func setOrder(_ ids: [String], key: String) {

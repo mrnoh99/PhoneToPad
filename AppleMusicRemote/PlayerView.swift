@@ -13,6 +13,7 @@ struct PlayerView: View {
     @State private var draggingVolume = false
     @State private var playOverride: Bool?
     @State private var showLyrics = false
+    @State private var showDiag = false
     @State private var showDetail = false
 
     private var isPlaying: Bool { playOverride ?? music.current?.isPlaying ?? false }
@@ -46,6 +47,7 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
+        .sheet(isPresented: $showDiag) { DiagnosticsView(net: net) }
         .onChange(of: music.current?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }
@@ -276,6 +278,7 @@ struct PlayerView: View {
                 Text("리모컨(아이폰) 연결 대기 중")
             }
             Divider()
+            Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
             Button(role: .destructive) { app.resetRole() } label: { Label("역할 변경", systemImage: "arrow.left.arrow.right") }
         } label: {

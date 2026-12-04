@@ -21,6 +21,7 @@ struct AppleMusicHomeView: View {
 
     @State private var auth = MusicAuthorization.currentStatus
     @State private var searchText = ""
+    @State private var showDiag = false
     @State private var homeSections: [HomeSection] = []
     @State private var searchSections: [HomeSection] = []
     @State private var loading = false
@@ -77,6 +78,7 @@ struct AppleMusicHomeView: View {
             }
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showDiag) { DiagnosticsView(net: net) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -90,6 +92,7 @@ struct AppleMusicHomeView: View {
                             ForEach(net.netSummaryLines, id: \.self) { Text($0) }
                         }
                         Divider()
+                        Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
                         Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
                         Button(role: .destructive) { app.resetRole() } label: {
                             Label("역할 변경", systemImage: "arrow.left.arrow.right")

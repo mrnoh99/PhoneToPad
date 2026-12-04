@@ -159,13 +159,28 @@ final class MacNowPlayingFetcher {
         end tell
         return ""
         """
-        var error: NSDictionary?
-        guard let descriptor = NSAppleScript(source: script)?.executeAndReturnError(&error),
+        guard let descriptor = runAppleScript(script),
               let output = descriptor.stringValue,
               !output.isEmpty
         else { return nil }
 
         return parseMusicScriptOutput(output)
+    }
+
+    /// 프로세스 내 AppleScript 실행. 권한은 이 앱에 귀속되어 자동화 팝업/설정에 PhoneToPad 로 나타난다.
+    /// -1743(자동화 거부)이면 진단 화면에서 안내할 수 있도록 기록한다.
+    private static func runAppleScript(_ source: String) -> NSAppleEventDescriptor? {
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if let error {
+            let code = (error["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? 0
+            let message = (error["NSAppleScriptErrorMessage"] as? String) ?? "알 수 없는 오류"
+            MacAutomationStatus.denied = (code == -1743)
+            AppLog.shared.add("Mac", "AppleScript 오류 \(code): \(message)")
+            return nil
+        }
+        MacAutomationStatus.denied = false
+        return result
     }
 
     /// JXA/MRNowPlayingRequest 는 Tahoe 에서 앨범아트 바이너리를 못 넘긴다.
@@ -178,10 +193,6 @@ final class MacNowPlayingFetcher {
 
     private static func fetchMusicArtworkJPEG() -> Data? {
         let token = UUID().uuidString
-        let scriptURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phonetopad-art-\(token).scpt")
-        defer { try? FileManager.default.removeItem(at: scriptURL) }
-
         let script = """
         set outPath to (POSIX path of (path to temporary items folder)) & "phonetopad-art-\(token).img"
         tell application "Music"
@@ -198,13 +209,8 @@ final class MacNowPlayingFetcher {
         end tell
         return ""
         """
-        do {
-            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-        } catch {
-            return nil
-        }
-
-        guard let path = runOsascript(arguments: [scriptURL.path]),
+        // osascript 서브프로세스 대신 앱 프로세스 안에서 실행해 자동화 권한이 PhoneToPad 에 귀속되게 한다.
+        guard let path = runAppleScript(script)?.stringValue,
               !path.isEmpty,
               FileManager.default.fileExists(atPath: path),
               let raw = try? Data(contentsOf: URL(fileURLWithPath: path))
