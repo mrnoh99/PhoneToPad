@@ -48,6 +48,13 @@ struct PlayerView: View {
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+        // 곡이 바뀌거나 화면이 열리면 별표(즐겨찾기) 상태를 확인한다
+        .onChange(of: app.nowPlaying?.storeID) { _, new in
+            if let new, !new.isEmpty { app.requestFavorite(storeID: new, force: true) }
+        }
+        .onAppear {
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid, force: true) }
+        }
         .onChange(of: music.current?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }
@@ -182,6 +189,19 @@ struct PlayerView: View {
                 }
             }
             Spacer(minLength: 0)
+            // 별표: 즐겨찾기(좋아하는 음악)에 추가/해제 — 이 아이패드의 Apple Music 계정. 카탈로그 곡 ID 가 있는 곡만.
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty {
+                let loved = app.favorites[sid] ?? false
+                Button { app.toggleFavorite(storeID: sid, title: app.nowPlaying?.title) } label: {
+                    Image(systemName: loved ? "star.fill" : "star")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(loved ? Color.yellow : Color.white)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(loved ? "즐겨찾기 해제" : "즐겨찾기에 추가")
+            }
             Menu {
                 Button { app.togglePlayerShuffle() } label: {
                     Label(shuffleOn ? "셔플 끄기" : "셔플 켜기", systemImage: "shuffle")

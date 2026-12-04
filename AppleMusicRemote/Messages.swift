@@ -23,6 +23,8 @@ enum RemoteCommand: String, Codable {
     case requestQueue       // 앱이 관리하는 재생 대기열 재전송 요청
     case requestArtwork     // 함께 오는 `artworkID` 의 앨범아트 요청 (곡 정보에는 해시만 실린다)
     case requestLog         // 상대 기기의 최근 진단 로그 요청 (진단 화면)
+    case setFavorite        // 함께 오는 `favorite` 곡을 즐겨찾기에 추가/해제 (플레이어의 Apple Music 계정)
+    case requestFavorite    // 함께 오는 `favorite` 곡의 즐겨찾기 여부 요청
 }
 
 struct CommandMessage: Codable {
@@ -37,6 +39,20 @@ struct CommandMessage: Codable {
     /// setVolume 일 때: true 면 드래그 중간값 — 플레이어가 곡 정보를 다시 보내지(에코) 않는다.
     var quiet: Bool? = nil
     var artworkID: String? = nil            // requestArtwork 일 때만 사용
+    var favorite: FavoriteRequest? = nil    // setFavorite / requestFavorite 일 때만 사용
+}
+
+/// 리모컨 → 플레이어: 즐겨찾기(별표) 설정/조회 요청
+struct FavoriteRequest: Codable, Equatable {
+    var storeID: String          // Apple Music 카탈로그 곡 ID
+    var loved: Bool? = nil       // setFavorite: true 추가 / false 해제. requestFavorite 에서는 nil
+    var title: String? = nil     // 확인 토스트 표시용
+}
+
+/// 플레이어 → 리모컨: 곡의 즐겨찾기 상태 (loved == nil 이면 조회 실패)
+struct FavoriteState: Codable, Equatable {
+    var storeID: String
+    var loved: Bool?
 }
 
 /// 플레이어 → 리모컨: 곡 정보와 분리해서 보내는 앨범아트
@@ -192,6 +208,14 @@ struct LibraryItem: Codable, Equatable, Identifiable, Hashable {
     var artworkJPEG: Data? = nil // 작은 앨범아트 썸네일(플레이리스트/곡)
     var albumID: String? = nil   // 라이브러리 곡이 속한 앨범 persistentID ("앨범으로 이동"용)
     var albumTitle: String? = nil // 그 앨범 제목
+    var storeID: String? = nil   // Apple Music 카탈로그 곡 ID (즐겨찾기용, 라이브러리 곡이 스트리밍 곡일 때)
+
+    /// 즐겨찾기에 쓸 카탈로그 곡 ID: 라이브러리 곡이면 storeID, 카탈로그 곡("store:ID")이면 그 ID
+    var favoriteStoreID: String? {
+        if let storeID, !storeID.isEmpty { return storeID }
+        if id.hasPrefix("store:") { return String(id.dropFirst("store:".count)) }
+        return nil
+    }
 }
 
 /// 플레이어 → 리모컨: 목록 응답
@@ -309,6 +333,8 @@ struct Packet: Codable {
     var build: String? = nil
     /// requestLog 에 대한 응답: 최근 진단 로그
     var log: [String]? = nil
+    /// 즐겨찾기 상태 응답
+    var favorite: FavoriteState? = nil
 }
 
 extension Packet {
@@ -322,6 +348,7 @@ extension Packet {
         if thumbs != nil { return "thumbs" }
         if artwork != nil { return "artwork" }
         if log != nil { return "log" }
+        if favorite != nil { return "favorite" }
         if queue != nil { return "queue" }
         if ping != nil { return "ping" }
         if pong != nil { return "pong" }

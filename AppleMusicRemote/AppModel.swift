@@ -117,6 +117,8 @@ final class AppModel: ObservableObject {
     var optimisticPlayUntil = Date.distantPast
     var optimisticPlaying = false
     var lastNowPlayingAt = Date.distantPast
+    /// 리모컨: 곡별 즐겨찾기(별표) 상태 (카탈로그 곡 ID → 즐겨찾기 여부). 플레이어가 알려 준 값.
+    @Published var favorites: [String: Bool] = [:]
     /// 리모컨: 상대(플레이어)에게서 받은 최근 진단 로그
     @Published var peerLog: [String] = []
     /// 목록 요청 시각 (응답까지 걸린 시간을 진단 로그에 남기기 위함)
@@ -310,6 +312,9 @@ final class AppModel: ObservableObject {
         multipeer.onQueue = { [weak self] q in self?.appQueue = q.entries }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
+        multipeer.onFavorite = { [weak self] state in
+            DispatchQueue.main.async { if let loved = state.loved { self?.favorites[state.storeID] = loved } }
+        }
         multipeer.onArtwork = { [weak self] a in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -649,6 +654,10 @@ final class AppModel: ObservableObject {
             sendQueue()
         case .requestLog:
             multipeer.send(Packet(log: Array(AppLog.shared.lines.suffix(80))))
+        case .requestFavorite:
+            if let f = cmd.favorite { performRequestFavorite(storeID: f.storeID, notifyRemote: true) }
+        case .setFavorite:
+            if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted, notifyRemote: true) }
         case .requestArtwork:
             if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))

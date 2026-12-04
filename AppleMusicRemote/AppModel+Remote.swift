@@ -28,6 +28,81 @@ extension AppModel {
         CurrentTrackKey(itemID: nowPlaying?.itemID, storeID: nowPlaying?.storeID, title: nowPlaying?.title)
     }
 
+    // MARK: - 즐겨찾기(별표)
+
+    /// 곡의 즐겨찾기 상태를 플레이어에게 물어본다(이미 알고 있으면 force 일 때만).
+    func requestFavorite(storeID: String, force: Bool = false) {
+        guard force || favorites[storeID] == nil else { return }
+        if role == .player { performRequestFavorite(storeID: storeID, notifyRemote: false); return }   // 아이패드는 직접 조회
+        guard multipeer.isConnected else { return }
+        multipeer.send(Packet(command: CommandMessage(command: .requestFavorite,
+                                                      favorite: FavoriteRequest(storeID: storeID))))
+    }
+
+    /// 별표 토글: 화면은 먼저 바꾸고, 플레이어가 돌려주는 실제 상태로 확정(실패하면 원래대로).
+    func toggleFavorite(storeID: String, title: String?) {
+        guard requireConnection() else { return }
+        let wanted = !(favorites[storeID] ?? false)
+        favorites[storeID] = wanted
+        Haptics.light()
+        sendFavorite(storeID: storeID, loved: wanted, title: title)
+    }
+
+    /// 곡 메뉴의 "즐겨찾기에 추가"
+    func addFavorite(storeID: String, title: String?) {
+        guard requireConnection() else { return }
+        favorites[storeID] = true
+        sendFavorite(storeID: storeID, loved: true, title: title)
+    }
+
+    private func sendFavorite(storeID: String, loved: Bool, title: String?) {
+        if role == .player {   // 아이패드 자신의 화면: 이 기기의 Apple Music 계정으로 직접 처리
+            performSetFavorite(FavoriteRequest(storeID: storeID, loved: loved, title: title), wanted: loved, notifyRemote: false)
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .setFavorite,
+                                                      favorite: FavoriteRequest(storeID: storeID, loved: loved, title: title))))
+    }
+
+    /// 플레이어: 지금 즐겨찾기인지 조회해 상태를 갱신하고, 리모컨이 물었다면 알려 준다.
+    func performRequestFavorite(storeID: String, notifyRemote: Bool) {
+        Task { [weak self] in
+            let loved = try? await FavoriteService.isLoved(storeID: storeID)
+            await MainActor.run {
+                guard let self else { return }
+                if let loved { self.favorites[storeID] = loved }
+                if notifyRemote {
+                    self.multipeer.send(Packet(favorite: FavoriteState(storeID: storeID, loved: loved)))
+                }
+            }
+        }
+    }
+
+    /// 플레이어: 이 기기의 Apple Music 계정에서 즐겨찾기를 실제로 바꾸고, 결과(확인·실제 상태)를 리모컨에 알린다.
+    /// 끝나면 실제 상태를 다시 읽어 별표가 항상 진짜 값을 따르게 한다(실패하면 원래대로 돌아간다).
+    func performSetFavorite(_ f: FavoriteRequest, wanted: Bool, notifyRemote: Bool) {
+        Task { [weak self] in
+            var failure: String?
+            do {
+                try await FavoriteService.setLoved(storeID: f.storeID, loved: wanted)
+            } catch {
+                failure = "즐겨찾기를 바꾸지 못했습니다 (Apple Music 구독·MusicKit 권한 확인)"
+                AppLog.shared.add("즐겨찾기", "실패: \(error)")
+            }
+            let actual = try? await FavoriteService.isLoved(storeID: f.storeID)
+            let name = (wanted ? "즐겨찾기에 추가: " : "즐겨찾기에서 해제: ") + (f.title ?? "")
+            await MainActor.run {
+                guard let self else { return }
+                if let actual { self.favorites[f.storeID] = actual }
+                if notifyRemote {
+                    self.multipeer.send(Packet(ack: AckMessage(command: .setFavorite, ok: failure == nil,
+                                                               message: failure, title: name)))
+                    self.multipeer.send(Packet(favorite: FavoriteState(storeID: f.storeID, loved: actual)))
+                }
+            }
+        }
+    }
+
     /// 이 앱이 관리하는 대기열에서 현재 곡 다음 항목
     var nextQueueEntry: QueueEntry? {
         QueueLogic.next(appQueue, cur: queueCurrent)
@@ -137,6 +212,9 @@ extension AppModel {
         switch ack.command {
         case .enqueueNext:   showToast("다음에 재생: \(name)"); Haptics.success()
         case .enqueueLater:  showToast("맨 뒤에 추가: \(name)"); Haptics.success()
+        case .setFavorite:
+            showToast("⭐ " + name)
+            Haptics.success()
         case .addToPlaylist:
             showToast("플레이리스트에 추가: \(name)")
             Haptics.success()

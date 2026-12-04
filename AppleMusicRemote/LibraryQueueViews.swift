@@ -169,6 +169,11 @@ struct TrackActions: View {
 
         Divider()
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
+        if let sid = item.favoriteStoreID {
+            Button { app.addFavorite(storeID: sid, title: item.title) } label: {
+                Label("즐겨찾기에 추가", systemImage: "star")
+            }
+        }
 
         if let albumID = item.albumID {
             Button {

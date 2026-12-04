@@ -249,7 +249,8 @@ final class MusicLibraryProvider {
                            number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
                            artworkJPEG: nil,   // 지연 로딩
                            albumID: albumPID != 0 ? String(albumPID) : nil,
-                           albumTitle: albumTitle)
+                           albumTitle: albumTitle,
+                           storeID: (item.playbackStoreID.isEmpty || item.playbackStoreID == "0") ? nil : item.playbackStoreID)
     }
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)

@@ -79,6 +79,13 @@ struct RemoteControlView: View {
             if let v = newValue, !draggingVolume { volume = v }
         }
         .onChange(of: app.nowPlaying?.isPlaying) { _, _ in playOverride = nil }
+        // 곡이 바뀌거나 화면이 열리면 별표 상태를 플레이어에게 확인한다
+        .onChange(of: app.nowPlaying?.storeID) { _, new in
+            if let new, !new.isEmpty { app.requestFavorite(storeID: new, force: true) }
+        }
+        .onAppear {
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid, force: true) }
+        }
     }
 
     // MARK: - 레이아웃
@@ -173,6 +180,20 @@ struct RemoteControlView: View {
                 }
             }
             Spacer(minLength: 0)
+            // 별표: 즐겨찾기(좋아하는 음악)에 추가/해제. Apple Music 카탈로그 곡 ID 가 있는 곡만(로컬 파일은 불가)
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty {
+                let loved = app.favorites[sid] ?? false
+                Button { app.toggleFavorite(storeID: sid, title: app.nowPlaying?.title) } label: {
+                    Image(systemName: loved ? "star.fill" : "star")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(loved ? Color.yellow : Color.white)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+                .disabled(!net.isConnected)
+                .accessibilityLabel(loved ? "즐겨찾기 해제" : "즐겨찾기에 추가")
+            }
             Menu {
                 Button { app.toggleRemoteShuffle() } label: {
                     Label(shuffleOn ? "셔플 끄기" : "셔플 켜기", systemImage: "shuffle")
