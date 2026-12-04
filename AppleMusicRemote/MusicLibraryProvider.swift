@@ -218,8 +218,9 @@ final class MusicLibraryProvider {
 
     private func songItem(_ item: MPMediaItem, inAlbum: Bool) -> LibraryItem {
         let artist = item.artist ?? ""
+        let albumTitle = item.albumTitle
         let sub = inAlbum ? artist
-            : [artist, item.albumTitle ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            : [artist, albumTitle ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let albumPID = item.albumPersistentID
         return LibraryItem(id: String(item.persistentID),
                            title: item.title ?? "알 수 없는 곡",
@@ -228,7 +229,7 @@ final class MusicLibraryProvider {
                            number: inAlbum && item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
                            artworkJPEG: nil,   // 지연 로딩
                            albumID: albumPID != 0 ? String(albumPID) : nil,
-                           albumTitle: item.albumTitle)
+                           albumTitle: albumTitle)
     }
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)
@@ -293,10 +294,10 @@ final class MusicLibraryProvider {
         }
     }
 
+    /// 제목순 전체 곡. MPMediaItem 속성 접근이 느려서(곡마다 라이브러리 조회) 제목을 한 번만 읽어 정렬한다.
     private func sortedLibrarySongs() -> [MPMediaItem] {
-        (MPMediaQuery.songs().items ?? []).sorted {
-            ($0.title ?? "").localizedStandardCompare($1.title ?? "") == .orderedAscending
-        }
+        let keyed = (MPMediaQuery.songs().items ?? []).map { ($0.title ?? "", $0) }
+        return keyed.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }.map { $0.1 }
     }
 
     private func songLibraryItems() -> [LibraryItem] {

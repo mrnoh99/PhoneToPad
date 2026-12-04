@@ -215,6 +215,13 @@ struct LibraryThumb: View {
     }
 }
 
+/// 재생 중인 곡을 목록에서 찾기 위한 값 (AppModel 전체를 관찰하지 않고 이 값만 비교하기 위함)
+struct CurrentTrackKey: Equatable {
+    var itemID: String?
+    var storeID: String?
+    var title: String?
+}
+
 /// "다음 곡" 한 줄 미리보기 — 이 앱이 관리하는 재생 대기열 기준(Music 앱에서 직접 바꾼 큐는 반영되지 않음).
 struct NextUpRow: View {
     @ObservedObject var app: AppModel

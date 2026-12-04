@@ -458,7 +458,8 @@ struct LibraryCollectionView: View {
             }
             LibraryLoadState(app: app, net: net, request: request) { list in
                 let displayed = app.ordered(list.items, key: orderKey)
-                TrackList(app: app, items: displayed, searchText: searchText, showNumbers: false,
+                TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
+                          items: displayed, searchText: searchText, showNumbers: false,
                           totalCount: list.totalCount,
                           onMove: (canReorder && searchText.isEmpty) ? { from, to in
                               var ids = displayed.map(\.id)
@@ -467,6 +468,7 @@ struct LibraryCollectionView: View {
                           } : nil) { item in
                     play(itemID: item.id)
                 }
+                .equatable()
             }
         }
         .environment(\.editMode, $editMode)
@@ -580,13 +582,15 @@ private struct CurrentAlbumView: View {
                                             onPlay: playFullAlbumTrack)
                     } else {
                         LibraryLoadState(app: app, net: net, request: request) { list in
-                            TrackList(app: app, items: list.items, searchText: searchText, showNumbers: true,
+                            TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
+                                      items: list.items, searchText: searchText, showNumbers: true,
                                       totalCount: list.totalCount) { item in
                                 guard let cid = list.collectionID else { return }
                                 // 목차를 보면서 곡을 고르는 화면이라 탭을 바꾸지 않고 현재 곡 표시만 갱신
                                 app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id),
                                                 showNowPlaying: false)
                             }
+                            .equatable()
                         }
                     }
                 }
@@ -649,7 +653,10 @@ private struct CurrentAlbumView: View {
 
 /// 곡 목록. 현재 재생 중인 곡은 포인트 컬러 + 스피커 아이콘으로 표시한다.
 struct TrackList: View {
-    @ObservedObject var app: AppModel
+    /// 관찰하지 않는다: 곡이 1만 개여도 초당 재생 위치 갱신으로 목록 전체가 다시 계산되지 않게(아래 Equatable).
+    let app: AppModel
+    let accent: Color
+    let currentTrack: CurrentTrackKey
     let items: [LibraryItem]
     let searchText: String
     let showNumbers: Bool
@@ -669,7 +676,8 @@ struct TrackList: View {
 
     /// 현재 곡: 라이브러리 ID → 카탈로그 ID → 제목 순으로 찾는다.
     private var currentID: String? {
-        guard let np = app.nowPlaying else { return nil }
+        let np = currentTrack
+        guard np.itemID != nil || np.storeID != nil || np.title != nil else { return nil }
         if let id = np.itemID, items.contains(where: { $0.id == id }) { return id }
         if let sid = np.storeID {
             let id = MusicLibraryProvider.storePrefix + sid
@@ -689,14 +697,15 @@ struct TrackList: View {
             LibraryPlaceholder(icon: "music.note", text: "곡이 없습니다.")
         } else {
             ScrollViewReader { proxy in
+                let cid = currentID   // 행마다 O(n) 탐색을 하지 않도록 한 번만 계산
                 List {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
-                        let current = item.id == currentID
+                        let current = item.id == cid
                         HStack(spacing: 0) {
                             Button { onSelect(item) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
-                                           highlight: current ? app.accent : nil)
+                                           highlight: current ? accent : nil)
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item)
@@ -714,10 +723,19 @@ struct TrackList: View {
                 .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
                 // 현재 곡이 보이도록 스크롤
                 .onAppear {
-                    if let id = currentID { proxy.scrollTo(id, anchor: .center) }
+                    if let id = cid { proxy.scrollTo(id, anchor: .center) }
                 }
             }
         }
+    }
+}
+
+/// 입력(목록·검색어·현재 곡·강조색)이 같으면 body 를 다시 계산하지 않는다. 호출부에서 `.equatable()` 로 쓴다.
+extension TrackList: Equatable {
+    static func == (l: TrackList, r: TrackList) -> Bool {
+        l.items == r.items && l.searchText == r.searchText && l.showNumbers == r.showNumbers
+            && l.totalCount == r.totalCount && l.currentTrack == r.currentTrack && l.accent == r.accent
+            && (l.onMove == nil) == (r.onMove == nil)
     }
 }
 

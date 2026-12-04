@@ -176,10 +176,20 @@ final class MultipeerService: NSObject, ObservableObject {
     }
 
     /// Multipeer / LAN 어느 경로로 오든 같은 곳에서 해석해 콜백으로 넘긴다.
+    /// 해석(JSON 디코딩)은 순서를 지키는 별도 큐에서 하고, 콜백만 메인에서 부른다.
+    /// 곡 1만 개 목록처럼 큰 패킷을 메인 스레드에서 해석하면 화면이 멈춘 것처럼 보인다.
+    private let decodeQueue = DispatchQueue(label: "ptp.decode", qos: .userInitiated)
+
     private func handleIncoming(_ data: Data) {
-        guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+        decodeQueue.async { [weak self] in
+            guard let self, let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+            self.dispatch(packet, bytes: data.count)
+        }
+    }
+
+    private func dispatch(_ packet: Packet, bytes: Int) {
         runOnMain {
-            Self.record(&self.inStats, kind: packet.kind, bytes: data.count)
+            Self.record(&self.inStats, kind: packet.kind, bytes: bytes)
             if let t = packet.ping { self.send(Packet(pong: t), reliable: false) }
             if let t = packet.pong { self.handlePong(t) }
             if let cmd = packet.command { self.onCommand?(cmd) }

@@ -13,6 +13,11 @@ extension AppModel {
         return false
     }
 
+    /// 곡 목록의 '현재 곡' 표시에 쓰는 값
+    var currentTrackKey: CurrentTrackKey {
+        CurrentTrackKey(itemID: nowPlaying?.itemID, storeID: nowPlaying?.storeID, title: nowPlaying?.title)
+    }
+
     /// 이 앱이 관리하는 대기열에서 현재 곡 다음 항목
     var nextQueueEntry: QueueEntry? {
         guard let np = nowPlaying, !appQueue.isEmpty else { return nil }
