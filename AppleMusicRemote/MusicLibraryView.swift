@@ -600,6 +600,10 @@ private struct CurrentAlbumView: View {
     @State private var showFull = false
     @State private var loadingFull = false
     @State private var fullAlbum: CatalogArtworkFetcher.AlbumResult?
+    /// 사용자가 직접 '라이브러리 목록 보기'로 돌아갔다면 자동으로 전체 앨범으로 바꾸지 않는다
+    @State private var userChoseList = false
+    /// 카탈로그 전체 수록곡을 이미 요청했는지(앨범마다 한 번)
+    @State private var prefetched = false
 
     private var request: LibraryRequest {
         if let target { return LibraryRequest(category: .albums, collectionID: target.id) }
@@ -610,6 +614,21 @@ private struct CurrentAlbumView: View {
     private var headerArtJPEG: Data? {
         if let target { return thumbs.data(for: "L:" + target.id) ?? thumbs.data(for: target.id) }
         return app.nowPlaying?.artworkJPEG
+    }
+
+    /// 보관함에서 받은 이 앨범의 곡 수 (목록이 아직 없으면 nil)
+    private var libraryItemCount: Int? { app.libraryLists[request]?.items.count }
+
+    /// "보관함 4곡 / 전체 12곡"
+    private var coverageText: String? {
+        guard let lib = libraryItemCount, let full = fullAlbum else { return nil }
+        return AlbumLogic.coverageText(libraryCount: lib, catalogCount: full.tracks.count)
+    }
+
+    /// 전체 앨범의 곡마다 보관함에 있는지 (둘 다 받았을 때만)
+    private var inLibraryFlags: [Bool]? {
+        guard let items = app.libraryLists[request]?.items, let full = fullAlbum, !full.tracks.isEmpty else { return nil }
+        return AlbumLogic.inLibrary(catalogTitles: full.tracks.map { $0.title }, libraryTitles: items.map { $0.title })
     }
 
     private var hasTrack: Bool {
@@ -649,6 +668,9 @@ private struct CurrentAlbumView: View {
                             }
                             Text(showFull ? "라이브러리 목록 보기" : "전체 앨범 보기").font(.callout.weight(.semibold))
                             Spacer(minLength: 0)
+                            if let coverageText {
+                                Text(coverageText).font(.caption).foregroundStyle(.secondary)
+                            }
                             Image(systemName: showFull ? "chevron.up" : "chevron.right").font(.caption.weight(.semibold))
                         }
                         .foregroundStyle(app.accent)
@@ -664,6 +686,7 @@ private struct CurrentAlbumView: View {
                         FullAlbumInlineList(tracks: fullAlbum?.tracks, loading: loadingFull,
                                             currentTitle: np?.title ?? "", accent: app.accent,
                                             canPlay: net.isConnected && fullAlbum?.albumStoreID != nil,
+                                            inLibrary: inLibraryFlags,
                                             onPlay: playFullAlbumTrack)
                     } else {
                         LibraryLoadState(app: app, net: net, request: request) { list in
@@ -690,13 +713,22 @@ private struct CurrentAlbumView: View {
         .onAppear {
             if let target { thumbs.request("L:" + target.id) }   // 지정 앨범: 큰 앨범아트 요청
             refreshIfAlbumChanged()
+            prefetchFullAlbum()
+        }
+        // 보관함 곡 목록이 도착하면: 카탈로그와 견줘 곡이 부족하면 처음부터 전체 앨범으로 보여준다
+        .onChange(of: libraryItemCount) { _, _ in
+            prefetchFullAlbum()
+            evaluateAutoFull()
         }
         // 아래 '현재 곡의 앨범 자동 갱신'은 지정 앨범 화면에는 해당하지 않는다
         .onChange(of: app.currentAlbumKey) { _, _ in
             guard target == nil else { return }
             fullAlbum = nil
             showFull = false
+            userChoseList = false
+            prefetched = false
             refreshIfAlbumChanged()
+            prefetchFullAlbum()
         }
         .onChange(of: net.isConnected) { _, connected in
             guard target == nil else { return }
@@ -712,23 +744,51 @@ private struct CurrentAlbumView: View {
         app.requestCurrent(.albums)
     }
 
-    /// 전체 앨범 ↔ 라이브러리 목록 전환. 처음 켤 때 카탈로그에서 전체 수록곡을 받아온다.
-    /// 지정 앨범이면 그 앨범(제목·아티스트)으로, 아니면 지금 재생 중인 곡의 앨범으로 찾는다.
-    private func toggleFullAlbum() {
-        if showFull {
-            withAnimation(.easeInOut(duration: 0.2)) { showFull = false }
-            return
-        }
-        withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
+    /// 카탈로그에서 전체 수록곡을 찾을 때 쓰는 값. 지정 앨범이면 그 앨범(제목·아티스트), 아니면 지금 재생 중인 곡의 앨범.
+    private func albumLookup() -> (title: String, artist: String, album: String)? {
         let list = app.libraryLists[request]
         let np = app.nowPlaying
         let album = target?.title ?? list?.collectionTitle ?? np?.album ?? ""
+        guard !album.isEmpty else { return nil }
         let artist = target?.artist ?? np?.albumArtist ?? np?.artist ?? ""
         // 곡 제목은 iTunes 폴백 검색에만 쓰인다: 지정 앨범이면 그 앨범의 첫 곡
         let title = target != nil ? (list?.items.first?.title ?? "") : (np?.title ?? "")
-        guard fullAlbum == nil, !album.isEmpty else { return }
+        return (title, artist, album)
+    }
+
+    /// 카탈로그의 전체 수록곡을 앨범마다 한 번 받아 둔다(조용히). 받으면 자동 전환 여부를 판단한다.
+    private func prefetchFullAlbum() {
+        guard fullAlbum == nil, !loadingFull, !prefetched, net.isConnected, let p = albumLookup() else { return }
+        prefetched = true
         loadingFull = true
-        CatalogArtworkFetcher.shared.albumTracks(title: title, artist: artist, album: album) { result in
+        CatalogArtworkFetcher.shared.albumTracks(title: p.title, artist: p.artist, album: p.album) { result in
+            fullAlbum = result
+            loadingFull = false
+            evaluateAutoFull()
+        }
+    }
+
+    /// 보관함에 이 앨범의 곡이 카탈로그보다 적으면(일부만 추가한 앨범) 처음부터 전체 앨범을 보여준다.
+    /// 사용자가 직접 라이브러리 목록으로 돌아갔다면 존중한다.
+    private func evaluateAutoFull() {
+        guard !userChoseList, !showFull, let full = fullAlbum, let lib = libraryItemCount,
+              AlbumLogic.shouldAutoShowFull(libraryCount: lib, catalogCount: full.tracks.count) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
+    }
+
+    /// 전체 앨범 ↔ 라이브러리 목록 전환. 아직 못 받았으면 받아 온다.
+    private func toggleFullAlbum() {
+        if showFull {
+            userChoseList = true
+            withAnimation(.easeInOut(duration: 0.2)) { showFull = false }
+            return
+        }
+        userChoseList = false
+        withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
+        guard fullAlbum == nil, !loadingFull, let p = albumLookup() else { return }
+        prefetched = true
+        loadingFull = true
+        CatalogArtworkFetcher.shared.albumTracks(title: p.title, artist: p.artist, album: p.album) { result in
             fullAlbum = result
             loadingFull = false
         }
@@ -1074,6 +1134,8 @@ private struct FullAlbumInlineList: View {
     let currentTitle: String
     var accent: Color = .white
     var canPlay: Bool = false
+    /// 곡마다 보관함에 있는지 (알 수 없으면 nil). 없는 곡은 클라우드 아이콘으로 표시한다.
+    var inLibrary: [Bool]? = nil
     var onPlay: (CatalogArtworkFetcher.AlbumTrack) -> Void = { _ in }
 
     var body: some View {
@@ -1100,6 +1162,10 @@ private struct FullAlbumInlineList: View {
                                     .foregroundStyle(cur ? accent : .white)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
+                                if let flags = inLibrary, idx < flags.count, !flags[idx] {
+                                    Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
+                                        .accessibilityLabel("보관함에 없는 곡")
+                                }
                                 if cur {
                                     Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
                                 } else if playable {
@@ -1113,7 +1179,8 @@ private struct FullAlbumInlineList: View {
                         .disabled(!playable)
                         .id(idx)
                     }
-                    Text(canPlay ? "전체 \(tracks.count)곡 · 탭해서 재생" : "전체 \(tracks.count)곡")
+                    Text((canPlay ? "전체 \(tracks.count)곡 · 탭해서 재생" : "전체 \(tracks.count)곡")
+                         + ((inLibrary?.contains(false) ?? false) ? " · ☁︎ 표시는 보관함에 없는 곡" : ""))
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
                 .listStyle(.plain)
