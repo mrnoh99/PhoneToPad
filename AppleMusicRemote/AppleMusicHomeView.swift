@@ -57,6 +57,8 @@ struct AppleMusicHomeView: View {
                                 text: mode == .search
                                     ? (searchText.isEmpty ? "검색어를 입력하세요." : "검색 결과가 없습니다.")
                                     : "표시할 항목이 없습니다.")
+                } else if mode != .search {
+                    carouselView
                 } else {
                     List {
                         if !net.isConnected {
@@ -113,6 +115,25 @@ struct AppleMusicHomeView: View {
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
     }
 
+    // MARK: - Apple Music 형태의 카드 줄 (홈 · 새로운 음악)
+
+    private var carouselView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 26) {
+                if !net.isConnected {
+                    Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                }
+                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                    HomeCarousel(section: section, featured: index == 0)
+                }
+            }
+            .padding(.vertical, 12)
+        }
+        .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
+        .refreshable { await loadHome() }
+    }
+
     // MARK: - 권한
 
     private var authPrompt: some View {
@@ -141,32 +162,53 @@ struct AppleMusicHomeView: View {
         loading = true; errorText = nil
         defer { loading = false }
         do {
-            // 홈 = 개인화 추천(For You), 새로운 음악/검색 둘러보기 = 차트
-            homeSections = mode == .home ? try await loadRecommendations() : try await loadCharts()
+            // 홈 = 최근 재생 + 개인 맞춤 추천, 새로운 음악/검색 둘러보기 = 차트. (홈이 비었다고 차트로 대체하지 않는다 — 두 화면이 같아 보이던 원인)
+            homeSections = mode == .home ? await loadForYou() : try await loadCharts()
+            if homeSections.isEmpty && mode == .home {
+                errorText = "표시할 맞춤 추천이 없습니다. Apple Music 구독과 재생 기록이 있어야 나타납니다. 둘러보기는 '새로운 음악' 탭에서 볼 수 있습니다."
+            }
         } catch {
             errorText = "Apple Music 를 불러오지 못했습니다. (구독·네트워크 확인)"
         }
     }
 
     /// For You — 개인화 추천 섹션 (사용자 계정 기반)
-    private func loadRecommendations() async throws -> [HomeSection] {
+    /// 홈: 최근 재생 + 개인 맞춤 추천. 한쪽이 실패해도 다른 쪽은 보여준다.
+    private func loadForYou() async -> [HomeSection] {
+        var result: [HomeSection] = []
+        if let recent = try? await loadRecentlyPlayed(), !recent.isEmpty {
+            result.append(HomeSection(title: "최근 재생", rows: recent))
+        }
         var req = MusicPersonalRecommendationsRequest()
         req.limit = 12
-        let resp = try await req.response()
-        var result: [HomeSection] = []
-        for rec in resp.recommendations {
-            var rows: [HomeRow] = []
-            rows += rec.playlists.map(playlistRow)
-            rows += rec.albums.map(albumRow)
-            if !rows.isEmpty { result.append(HomeSection(title: rec.title ?? "추천", rows: rows)) }
+        if let resp = try? await req.response() {
+            for rec in resp.recommendations {
+                var rows: [HomeRow] = []
+                rows += rec.playlists.map(playlistRow)
+                rows += rec.albums.map(albumRow)
+                if !rows.isEmpty { result.append(HomeSection(title: rec.title ?? "추천", rows: rows)) }
+            }
         }
-        // 추천이 비어 있으면(미구독 등) 차트로 폴백
-        return result.isEmpty ? try await loadCharts() : result
+        return result
+    }
+
+    /// 최근 재생한 앨범·플레이리스트
+    private func loadRecentlyPlayed() async throws -> [HomeRow] {
+        let resp = try await MusicRecentlyPlayedContainerRequest().response()
+        return resp.items.compactMap { item -> HomeRow? in
+            switch item {
+            case .album(let a): return albumRow(a)
+            case .playlist(let p): return playlistRow(p)
+            default: return nil
+            }
+        }
     }
 
     /// 인기 차트 (앨범/플레이리스트/노래)
     private func loadCharts() async throws -> [HomeSection] {
-        var req = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Album.self, Playlist.self, Song.self])
+        // 가장 많이 재생 + 오늘의 전 세계 톱 + 내 지역(도시) 톱 — 종류가 다양해 홈과 달라지고 매일 바뀐다
+        var req = MusicCatalogChartsRequest(kinds: [.mostPlayed, .dailyGlobalTop, .cityTop],
+                                            types: [Album.self, Playlist.self, Song.self])
         req.limit = 16
         let resp = try await req.response()
         var result: [HomeSection] = []
@@ -213,17 +255,17 @@ struct AppleMusicHomeView: View {
 
     private func albumRow(_ a: Album) -> HomeRow {
         HomeRow(id: "al-\(a.id.rawValue)", title: a.title, subtitle: a.artistName,
-                artworkURL: a.artwork?.url(width: 120, height: 120)) { playAlbum(a) }
+                artworkURL: a.artwork?.url(width: 300, height: 300)) { playAlbum(a) }
     }
 
     private func songRow(_ s: Song) -> HomeRow {
         HomeRow(id: "so-\(s.id.rawValue)", title: s.title, subtitle: s.artistName,
-                artworkURL: s.artwork?.url(width: 120, height: 120)) { playSong(s) }
+                artworkURL: s.artwork?.url(width: 300, height: 300)) { playSong(s) }
     }
 
     private func playlistRow(_ p: Playlist) -> HomeRow {
         HomeRow(id: "pl-\(p.id.rawValue)", title: p.name, subtitle: p.curatorName ?? "플레이리스트",
-                artworkURL: p.artwork?.url(width: 120, height: 120)) {
+                artworkURL: p.artwork?.url(width: 300, height: 300)) {
             selectedPlaylist = p   // 수록곡을 펼쳐 그중 한 곡을 골라 재생
         }
     }
@@ -270,6 +312,64 @@ private struct HomeRow: Identifiable {
     let subtitle: String
     let artworkURL: URL?
     let play: () -> Void
+}
+
+/// 섹션 제목 + 가로로 넘기는 앨범아트 카드 줄 (Apple Music 홈 모양). 첫 섹션은 큰 카드.
+private struct HomeCarousel: View {
+    let section: HomeSection
+    let featured: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(section.title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(section.rows) { row in
+                        Button { row.play() } label: { HomeCard(row: row, size: featured ? 250 : 150) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+/// 카드 한 장: 정사각 앨범아트 + 제목 + 부제
+private struct HomeCard: View {
+    let row: HomeRow
+    let size: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AsyncImage(url: row.artworkURL) { phase in
+                if let img = phase.image {
+                    img.resizable().scaledToFill()
+                } else {
+                    Color.white.opacity(0.06)
+                        .overlay(Image(systemName: "music.note").font(.system(size: 28, weight: .thin)).foregroundStyle(.secondary))
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            Text(row.title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            if !row.subtitle.isEmpty {
+                Text(row.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: size, alignment: .leading)
+        .contentShape(Rectangle())
+    }
 }
 
 private struct HomeRowView: View {
