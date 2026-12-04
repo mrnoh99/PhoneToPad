@@ -1,0 +1,59 @@
+import Foundation
+
+/// 앱이 관리하는 재생 대기열의 규칙 — 순수 로직(단위 테스트 대상).
+/// 플레이어(기록·무효화)와 리모컨(다음 곡·남은 곡 표시)이 같은 규칙을 쓴다.
+enum QueueLogic {
+    static let storePrefix = "store:"
+
+    /// 지금 재생 중인 곡. 라이브러리 곡은 itemID(persistentID), 스트리밍 곡은 storeID 로 식별한다.
+    struct Current: Equatable {
+        var itemID: String?
+        var storeID: String?
+
+        /// 대기열 항목 ID 가 지금 곡인지
+        func matches(_ entryID: String) -> Bool {
+            if let itemID, itemID == entryID { return true }
+            if let storeID, QueueLogic.storePrefix + storeID == entryID { return true }
+            return false
+        }
+    }
+
+    /// 지금 곡의 위치. 기록에 없으면 nil.
+    static func index(of cur: Current, in entries: [QueueEntry]) -> Int? {
+        entries.firstIndex { cur.matches($0.id) }
+    }
+
+    /// 지금 곡부터 남은 항목. 지금 곡이 기록에 없으면(다른 재생 중) 빈 배열 — 낡은 큐를 보여주지 않는다.
+    static func upcoming(_ entries: [QueueEntry], cur: Current) -> [QueueEntry] {
+        guard let i = index(of: cur, in: entries) else { return [] }
+        return Array(entries[i...])
+    }
+
+    /// 지금 곡 다음 항목
+    static func next(_ entries: [QueueEntry], cur: Current) -> QueueEntry? {
+        guard let i = index(of: cur, in: entries), i + 1 < entries.count else { return nil }
+        return entries[i + 1]
+    }
+
+    /// 앱이 만들지 않은 재생(직접 다른 곡 재생)으로 바뀌어 기록이 낡았는지.
+    /// 큐를 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 grace 초 동안은 판단을 미룬다.
+    static func isForeign(entries: [QueueEntry], cur: Current, age: TimeInterval, grace: TimeInterval = 4) -> Bool {
+        guard !entries.isEmpty, age > grace else { return false }
+        return index(of: cur, in: entries) == nil
+    }
+
+    /// 다음에 재생 = 지금 곡 바로 뒤, 맨 뒤 = 끝.
+    /// 앱이 큐를 모르는 상태(기록 없음)에서 지금 곡이 있으면 그 곡만 시드로 시작한다.
+    /// 기록은 있는데 지금 곡을 못 찾으면 '다음에 재생'도 끝에 붙인다.
+    static func inserting(_ entry: QueueEntry, into entries: [QueueEntry], next: Bool,
+                          cur: Current, seed: QueueEntry?) -> [QueueEntry] {
+        var q = entries
+        var idx = index(of: cur, in: q)
+        if idx == nil, q.isEmpty, let seed {
+            q = [seed]
+            idx = 0
+        }
+        if next, let idx { q.insert(entry, at: idx + 1) } else { q.append(entry) }
+        return q
+    }
+}

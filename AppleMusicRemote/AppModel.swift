@@ -110,6 +110,8 @@ final class AppModel: ObservableObject {
     var optimisticPlayUntil = Date.distantPast
     var optimisticPlaying = false
     var lastNowPlayingAt = Date.distantPast
+    /// 리모컨: 가장 최근에 '플레이리스트에 추가'를 보낸 플레이리스트 (성공 응답 때 그 목록을 갱신)
+    var lastAddedPlaylistID: String?
     /// 리모컨: 목록 썸네일 지연 로딩
     let thumbs = ThumbStore()
     /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
@@ -342,6 +344,16 @@ final class AppModel: ObservableObject {
         multipeer.onLibrary = { [weak self] list in
             guard let self else { return }
             self.libraryLists[list.request] = list
+            // 곡 목록을 전부 받았으면, 저장된 '내 순서'에서 삭제된 곡을 걷어낸다
+            if let cid = list.request.collectionID, list.error == nil, list.totalCount == list.items.count {
+                let key = self.orderKey(list.request.category, cid)
+                if let order = self.customOrders[key] {
+                    let pruned = CustomOrder.prune(order, keeping: Set(list.items.map { $0.id }))
+                    if pruned.count != order.count {
+                        if pruned.isEmpty { self.resetOrder(key: key) } else { self.setOrder(pruned, key: key) }
+                    }
+                }
+            }
             self.staleCachedRequests.remove(list.request)
             self.saveCachedList(list)
             self.libraryLoading.remove(list.request)

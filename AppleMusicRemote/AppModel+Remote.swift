@@ -20,11 +20,12 @@ extension AppModel {
 
     /// 이 앱이 관리하는 대기열에서 현재 곡 다음 항목
     var nextQueueEntry: QueueEntry? {
-        guard let np = nowPlaying, !appQueue.isEmpty else { return nil }
-        let storeID = np.storeID.map { MusicLibraryProvider.storePrefix + $0 }
-        guard let idx = appQueue.firstIndex(where: { $0.id == np.itemID || $0.id == storeID }),
-              idx + 1 < appQueue.count else { return nil }
-        return appQueue[idx + 1]
+        QueueLogic.next(appQueue, cur: queueCurrent)
+    }
+
+    /// 대기열 규칙(QueueLogic)에 넘기는 지금 곡
+    var queueCurrent: QueueLogic.Current {
+        QueueLogic.Current(itemID: nowPlaying?.itemID, storeID: nowPlaying?.storeID)
     }
 
     /// 재생/일시정지: 화면·진행바를 즉시 바꾸고 명령 전송. 플레이어의 실제 상태가 곧 와서 확정한다.
@@ -91,9 +92,19 @@ extension AppModel {
 
     /// 리모컨: 곡을 플레이리스트에 추가. 결과 토스트는 ack 로.
     func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?) {
+        lastAddedPlaylistID = playlistID
         let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID,
                                        songTitle: songTitle, playlistTitle: playlistTitle)
         multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
+    }
+
+    /// 플레이리스트에 곡을 추가했으면 받아 둔 그 플레이리스트의 곡 목록과 전체 목록(곡 수)이 낡은 것이므로 다시 받는다.
+    /// 목록을 비우지 않고 갱신만 요청해서(받아 둔 것을 유지) 화면이 깜빡이지 않는다.
+    func refreshAfterPlaylistChange() {
+        guard let pid = lastAddedPlaylistID else { return }
+        let detail = LibraryRequest(category: .playlists, collectionID: pid)
+        if libraryLists[detail] != nil { requestLibrary(detail, force: true) }
+        requestLibrary(.playlistTree, force: true)
     }
 
     /// 플레이어의 명령 처리 결과 → 토스트(실패는 사유와 함께)
@@ -107,7 +118,9 @@ extension AppModel {
         switch ack.command {
         case .enqueueNext:   showToast("다음에 재생: \(name)")
         case .enqueueLater:  showToast("맨 뒤에 추가: \(name)")
-        case .addToPlaylist: showToast("플레이리스트에 추가: \(name)")
+        case .addToPlaylist:
+            showToast("플레이리스트에 추가: \(name)")
+            refreshAfterPlaylistChange()
         default: break
         }
     }

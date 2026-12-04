@@ -12,7 +12,7 @@ final class MusicLibraryProvider {
     /// 한 번에 보내는 최대 항목 수(네트워크 패킷 크기 제한용)
     static let maxItems = 10000
     /// 카탈로그 항목/컬렉션 ID 접두어
-    static let storePrefix = "store:"
+    static let storePrefix = QueueLogic.storePrefix
 
     /// 라이브러리 밖 곡(Classical 등) 처리를 위한 현재 곡 정보(제목/아티스트/앨범)
     var nowPlayingHint: (() -> NowPlayingMessage?)?
@@ -35,9 +35,9 @@ final class MusicLibraryProvider {
     /// 사용자가 Music 앱 등에서 직접 다른 곡을 재생하면, 앱이 기록해 둔 큐는 낡은 정보다 — 비운다.
     /// 지금 곡이 기록된 큐에 없으면 '앱이 만든 재생이 아니다'. (큐를 막 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 4초 유예)
     func invalidateQueueIfForeign(itemID: String?, storeID: String?) {
-        guard !managedQueue.isEmpty, Date().timeIntervalSince(managedQueueSetAt) > 4 else { return }
-        let storeKey = storeID.map { Self.storePrefix + $0 }
-        if managedQueue.contains(where: { $0.id == itemID || $0.id == storeKey }) { return }
+        let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        guard QueueLogic.isForeign(entries: managedQueue, cur: cur,
+                                   age: Date().timeIntervalSince(managedQueueSetAt)) else { return }
         managedQueue = []
     }
     var onQueueChanged: (() -> Void)?
@@ -693,17 +693,10 @@ final class MusicLibraryProvider {
 
     /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.
     private func recordEnqueue(_ entry: QueueEntry, next: Bool) {
-        var q = managedQueue
         let cur = player.nowPlayingItem
-        let curID = cur.map { String($0.persistentID) }
-        var idx = q.firstIndex { $0.id == curID }
-        if idx == nil, let cur, q.isEmpty {
-            // 앱이 큐를 모르는 상태(예: 다른 곳에서 재생 시작): 현재 곡만 기준으로 시작
-            q = [QueueEntry(id: String(cur.persistentID), title: cur.title ?? "현재 곡", artist: cur.artist)]
-            idx = 0
-        }
-        if next, let idx { q.insert(entry, at: idx + 1) } else { q.append(entry) }
-        managedQueue = q
+        let current = QueueLogic.Current(itemID: cur.map { String($0.persistentID) }, storeID: nil)
+        let seed = cur.map { QueueEntry(id: String($0.persistentID), title: $0.title ?? "현재 곡", artist: $0.artist) }
+        managedQueue = QueueLogic.inserting(entry, into: managedQueue, next: next, cur: current, seed: seed)
     }
 
     /// 곡을 사용자 플레이리스트에 추가한다.

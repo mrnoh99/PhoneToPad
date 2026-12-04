@@ -28,4 +28,10 @@ final class CustomOrderTests: XCTestCase {
         XCTAssertEqual(apply(["a", "b", "a"], ["b", "a"]), ["b", "a", "a"])
         XCTAssertEqual(apply(["a", "b"], ["a", "a", "b"]), ["a", "b"])
     }
+
+    func testPruneRemovesMissingIDsKeepingOrder() {
+        XCTAssertEqual(CustomOrder.prune(["c", "gone", "a", "b"], keeping: ["a", "b", "c"]), ["c", "a", "b"])
+        XCTAssertEqual(CustomOrder.prune(["x"], keeping: ["a"]), [])
+        XCTAssertEqual(CustomOrder.prune([], keeping: ["a"]), [])
+    }
 }

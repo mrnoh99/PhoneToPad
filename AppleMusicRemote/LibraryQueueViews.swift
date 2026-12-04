@@ -21,17 +21,11 @@ struct QueueView: View {
 
     /// 이 앱이 관리하는 대기열에서 '지금 곡부터' 남은 항목. 현재 곡을 못 찾으면 전체.
     private var managedRows: [QueueEntry] {
-        let entries = app.appQueue
-        guard !entries.isEmpty else { return [] }
-        let np = app.nowPlaying
-        let storeID = np?.storeID.map { MusicLibraryProvider.storePrefix + $0 }
         // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
-        guard let idx = entries.firstIndex(where: { $0.id == np?.itemID || $0.id == storeID }) else { return [] }
-        return Array(entries[idx...])
+        QueueLogic.upcoming(app.appQueue, cur: app.queueCurrent)
     }
     private func isCurrent(_ e: QueueEntry) -> Bool {
-        guard let np = app.nowPlaying else { return false }
-        return e.id == np.itemID || e.id == np.storeID.map { MusicLibraryProvider.storePrefix + $0 }
+        app.queueCurrent.matches(e.id)
     }
 
     var body: some View {

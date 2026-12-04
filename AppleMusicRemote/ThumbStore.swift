@@ -103,6 +103,14 @@ final class ThumbStore: ObservableObject {
             received.insert(e.id)
             if let d = e.jpeg { next[e.id] = d; toDisk.append((e.id, d)) }
         }
+        // 메모리 상한: 4000장을 넘으면 절반을 버린다. 디스크에 있으므로 다시 보이면 바로 복원된다.
+        if next.count > 4000 {
+            for key in Array(next.keys.prefix(next.count - 2000)) {
+                next[key] = nil
+                requested.remove(key)
+                received.remove(key)
+            }
+        }
         images = next
         if !toDisk.isEmpty { Self.diskWrite(toDisk) }
     }
