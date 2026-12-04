@@ -99,6 +99,10 @@ final class AppModel: ObservableObject {
     /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
     @Published var enqueueToast: String?
     var enqueueToastToken: UUID?
+    /// 플레이어: 출력 샘플레이트는 곡이 시작된 직후엔 DAC 가 아직 전환 전일 수 있어, 곡 시작/재생 재개 뒤 1.5초·4초에 다시 읽어 보낸다.
+    private var outputRefreshToken = UUID()
+    private var lastOutputTrackKey = ""
+    private var lastOutputWasPlaying = false
     /// 플레이어: 해시 → 앨범아트 (리모컨이 요청하면 돌려준다)
     private let wireArtwork = BoundedCache<String, Data>(capacity: 30)
     /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
@@ -292,6 +296,7 @@ final class AppModel: ObservableObject {
                                                object: nil, queue: .main) { [weak self] _ in
             guard let self, self.role == .player else { return }
             self.sendEnrichedNowPlaying()
+            self.scheduleOutputRefresh()   // 경로가 바뀐 직후엔 값이 아직 안정되지 않았을 수 있다
         }
         // 리모컨: 명령 결과(ack) / 썸네일 / 대기열 수신
         thumbs.send = { [weak self] ids in
@@ -383,6 +388,13 @@ final class AppModel: ObservableObject {
             // 앱이 만들지 않은 재생(다른 곡을 직접 재생)이면 낡은 대기열 기록을 비운다
             self.library.invalidateQueueIfForeign(itemID: enriched.itemID, storeID: enriched.storeID)
             self.sendNowPlayingToRemote(enriched)
+            // 곡이 바뀌었거나 재생이 (다시) 시작됐으면 DAC 전환 뒤 샘플레이트를 다시 읽는다
+            let key = self.trackKey(enriched)
+            if enriched.isPlaying, !self.lastOutputWasPlaying || key != self.lastOutputTrackKey {
+                self.scheduleOutputRefresh()
+            }
+            self.lastOutputTrackKey = key
+            self.lastOutputWasPlaying = enriched.isPlaying
             DispatchQueue.main.async {
                 self.nowPlaying = enriched
                 self.updateAccent(from: enriched.artworkJPEG)
@@ -704,7 +716,8 @@ final class AppModel: ObservableObject {
                 if !item.playbackStoreID.isEmpty, item.playbackStoreID != "0" { r.storeID = item.playbackStoreID }
             }
         }
-        r.output = Self.currentOutput()
+        // 재생 중일 때만 싣는다(멈춰 있으면 기본값이 나올 수 있어 표시하지 않음)
+        r.output = msg.isPlaying ? Self.currentOutput() : nil
         r.repeatMode = Self.repeatCode(sp.repeatMode)
         r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
         r.sourceApp = musicSource.rawValue   // 리모컨 외형 테마 전환용(Music/Classical)
@@ -755,6 +768,19 @@ final class AppModel: ObservableObject {
         multipeer.send(Packet(command: CommandMessage(command: .requestArtwork, artworkID: id)))
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.pendingArtwork.remove(id)
+        }
+    }
+
+    /// 1.5초·4초 뒤에 곡 정보를 다시 만들어(출력 샘플레이트를 새로 읽어) 보낸다. 새 예약이 오면 이전 예약은 무효.
+    private func scheduleOutputRefresh() {
+        guard role == .player else { return }
+        let token = UUID()
+        outputRefreshToken = token
+        for delay in [1.5, 4.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.outputRefreshToken == token, self.role == .player else { return }
+                self.sendEnrichedNowPlaying()
+            }
         }
     }
 

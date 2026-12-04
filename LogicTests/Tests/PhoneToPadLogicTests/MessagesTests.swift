@@ -80,4 +80,27 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(LibraryCategory.albumLibrary.rawValue, "albumLibrary")
         XCTAssertEqual(LibraryCategory.artistLibrary.rawValue, "artistLibrary")
     }
+
+    func testQualityHintOnlyWhenHiResButLowRate() {
+        XCTAssertNil(AudioQualityHint.message(variants: nil, sampleRate: 44100))
+        XCTAssertNil(AudioQualityHint.message(variants: ["lossless"], sampleRate: 44100))
+        XCTAssertNil(AudioQualityHint.message(variants: ["highResolutionLossless"], sampleRate: 96000))
+        XCTAssertNil(AudioQualityHint.message(variants: ["highResolutionLossless"], sampleRate: nil))
+        let hint = AudioQualityHint.message(variants: ["lossless", "highResolutionLossless"], sampleRate: 44100)
+        XCTAssertNotNil(hint)
+        XCTAssertTrue(hint?.contains("44.1 kHz") == true)
+    }
+
+    func testOutputLines() {
+        var np = NowPlayingMessage(title: "T", artist: "A", album: "B", isPlaying: true, volume: 0.5)
+        XCTAssertTrue(np.outputLines.isEmpty)                 // 표시할 정보가 없으면 안내문도 없다
+        np.output = AudioOutputInfo(portName: "USB DAC", portType: "USBAudio", sampleRate: 96000)
+        XCTAssertEqual(np.outputLines.count, 2)               // 출력 + 면책 문구
+        XCTAssertTrue(np.outputLines[0].contains("96 kHz"))
+        np.catalog = CatalogInfo(audioVariants: ["lossless"])
+        XCTAssertEqual(np.outputLines.count, 3)               // + 제공 음질
+        np.catalog = CatalogInfo(audioVariants: ["highResolutionLossless"])
+        np.output = AudioOutputInfo(portType: "USBAudio", sampleRate: 48000)
+        XCTAssertEqual(np.outputLines.count, 4)               // + 불일치 안내
+    }
 }

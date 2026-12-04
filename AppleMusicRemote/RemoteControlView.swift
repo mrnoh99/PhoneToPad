@@ -293,9 +293,8 @@ struct RemoteControlView: View {
             Text(net.isConnected
                  ? "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)"
                  : "아이패드(플레이어) 연결 안 됨")
-            if net.isConnected, let out = app.nowPlaying?.output, !out.summary.isEmpty {
-                Text("아이패드 실제 출력: \(out.summary)" + (out.isUSB ? "" : " (USB DAC 아님)"))
-                Text("※ 샘플레이트는 아이패드 오디오 세션 기준 참고값입니다.")
+            if net.isConnected {
+                ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0) }
             }
             if net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
@@ -380,6 +379,14 @@ struct DetailSheet: View {
                         TrackMetaView(np: np, maxWidth: .infinity)
                         if np.catalog != nil || np.lyrics?.isEmpty == false {
                             CatalogInfoView(info: np.catalog, lyrics: np.lyrics, maxWidth: .infinity)
+                        }
+                        let outputLines = np.outputLines
+                        if !outputLines.isEmpty {
+                            Divider()
+                            Text("음질 · 출력").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(outputLines, id: \.self) {
+                                Text($0).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .padding()

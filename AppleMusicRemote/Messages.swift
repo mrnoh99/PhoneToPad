@@ -307,3 +307,37 @@ extension AudioOutputInfo {
     }
     var isUSB: Bool { portType == "USBAudio" }
 }
+
+/// 카탈로그가 제공하는 음질과 실제 출력 샘플레이트가 어긋나 보일 때의 안내 문구.
+/// 제공 음질은 "이 곡이 제공되는 음질"이고 샘플레이트는 "출력 장치 설정"이라 서로 다를 수 있다 — 단정하지 않고 확인을 권한다.
+enum AudioQualityHint {
+    static func message(variants: [String]?, sampleRate: Double?) -> String? {
+        guard let variants, let rate = sampleRate, rate > 0 else { return nil }
+        let hiRes = variants.contains {
+            let s = $0.lowercased()
+            return s.contains("hires") || s.contains("highres")
+        }
+        guard hiRes, rate <= 48_000 else { return nil }
+        let text = AudioOutputInfo(sampleRate: rate).rateText ?? "\(Int(rate)) Hz"
+        return "하이레스 무손실을 제공하는 곡인데 출력은 \(text)입니다. 곡 자체가 48kHz 이하이거나, 재생 시작 직후에 읽은 값이거나, "
+            + "오디오 품질 설정(설정 › 음악)일 수 있습니다. DAC 표시로 확인하세요."
+    }
+}
+
+extension NowPlayingMessage {
+    /// 음질·출력 정보 문구(메뉴·상세 화면 표시용). 표시할 정보가 없으면 빈 배열.
+    var outputLines: [String] {
+        var lines: [String] = []
+        if let out = output, !out.summary.isEmpty {
+            lines.append("출력 샘플레이트(참고): \(out.summary)" + (out.isUSB ? "" : " (USB DAC 아님)"))
+        }
+        if let q = catalog?.qualityText { lines.append("제공 음질(카탈로그): \(q)") }
+        if let hint = AudioQualityHint.message(variants: catalog?.audioVariants, sampleRate: output?.sampleRate) {
+            lines.append(hint)
+        }
+        if !lines.isEmpty {
+            lines.append("※ 샘플레이트는 아이패드 오디오 세션 값, 제공 음질은 카탈로그 정보입니다. 실제 값은 DAC 표시를 확인하세요.")
+        }
+        return lines
+    }
+}
