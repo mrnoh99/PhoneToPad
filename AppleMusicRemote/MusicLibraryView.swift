@@ -224,6 +224,14 @@ struct LibraryCategoryScreen: View {
                 ArtistLibraryList(app: app, net: net, searchText: searchText, sort: sort)
             case .songLibrary:
                 SongLibraryList(app: app, net: net, searchText: searchText, sort: sort)
+            case .downloadedLibrary:
+                SongLibraryList(app: app, net: net, searchText: searchText, sort: sort, category: .downloadedLibrary)
+            case .genreLibrary:
+                NameLibraryList(app: app, net: net, searchText: searchText, category: .genreLibrary,
+                                icon: "guitars", emptyText: "표시할 장르가 없습니다.")
+            case .composerLibrary:
+                NameLibraryList(app: app, net: net, searchText: searchText, category: .composerLibrary,
+                                icon: "music.quarternote.3", emptyText: "표시할 작곡가가 없습니다.")
             case .albums:
                 CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
             }
@@ -289,7 +297,9 @@ struct LibraryCategoryScreen: View {
         case .playlists: return "플레이리스트 검색"
         case .albumLibrary: return "앨범 검색"
         case .artistLibrary: return "아티스트 검색"
-        case .songLibrary, .albums: return "곡 검색"
+        case .genreLibrary: return "장르 검색"
+        case .composerLibrary: return "작곡가 검색"
+        case .songLibrary, .downloadedLibrary, .albums: return "곡 검색"
         }
     }
 

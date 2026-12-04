@@ -21,9 +21,11 @@ struct BrowseRows: View, Equatable {
     let placeholder: String
     /// 당겨서 새로고침 (비교에서는 제외)
     var onRefresh: (() async -> Void)? = nil
+    /// 지정하면 썸네일 대신 이 아이콘을 쓴다(장르·작곡가처럼 앨범아트가 없는 목록)
+    var icon: String? = nil
 
     static func == (l: BrowseRows, r: BrowseRows) -> Bool {
-        l.items == r.items && l.target == r.target && l.placeholder == r.placeholder
+        l.items == r.items && l.target == r.target && l.placeholder == r.placeholder && l.icon == r.icon
     }
 
     var body: some View {
@@ -31,7 +33,7 @@ struct BrowseRows: View, Equatable {
             NavigationLink(value: LibraryCollectionRef(category: target, id: item.id,
                                                        title: item.title, subtitle: item.subtitle)) {
                 LibraryRow(title: item.title, subtitle: item.subtitle,
-                           leading: .thumb(id: item.id, store: thumbs, placeholder: placeholder))
+                           leading: icon.map { LibraryRow.Leading.icon($0) } ?? .thumb(id: item.id, store: thumbs, placeholder: placeholder))
             }
         }
         .listStyle(.plain)
@@ -90,8 +92,10 @@ struct SongLibraryList: View {
     @ObservedObject var net: MultipeerService
     let searchText: String
     var sort: LibrarySort = .title
+    /// .songLibrary(전체 곡) 또는 .downloadedLibrary(내려받은 곡)
+    var category: LibraryCategory = .songLibrary
 
-    private var request: LibraryRequest { .browse(.songLibrary, sort: sort) }
+    private var request: LibraryRequest { .browse(category, sort: sort) }
 
     var body: some View {
         LibraryLoadState(app: app, net: net, request: request) { list in
@@ -100,10 +104,35 @@ struct SongLibraryList: View {
                       totalCount: list.totalCount, showIndex: sort == .title,   // 가나다 색인은 제목순일 때만
                       onRefresh: { await app.refreshLibrary(request) }) { item in
                 // 고른 정렬 순서 그대로 큐를 만들어 그 곡부터 재생
-                app.playLibrary(PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: item.id,
+                app.playLibrary(PlayLibraryRequest(category: category, collectionID: "all", itemID: item.id,
                                                    sort: sort == .title ? nil : sort))
             }
             .equatable()
+        }
+    }
+}
+
+/// 보관함 > 장르 / 작곡가: 이름 목록. 탭하면 그 장르·작곡가의 곡 화면.
+struct NameLibraryList: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+    let searchText: String
+    /// .genreLibrary 또는 .composerLibrary
+    let category: LibraryCategory
+    let icon: String
+    let emptyText: String
+
+    private var request: LibraryRequest { .browse(category) }
+
+    var body: some View {
+        LibraryLoadState(app: app, net: net, request: request) { list in
+            let rows = browseFilter(list.items, searchText)
+            if rows.isEmpty {
+                LibraryPlaceholder(icon: icon, text: searchText.isEmpty ? emptyText : "검색 결과가 없습니다.")
+            } else {
+                BrowseRows(items: rows, thumbs: app.thumbs, target: category, placeholder: icon,
+                           onRefresh: { await app.refreshLibrary(request) }, icon: icon).equatable()
+            }
         }
     }
 }

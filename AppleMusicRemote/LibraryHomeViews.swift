@@ -18,6 +18,9 @@ struct LibraryHome: View {
         (.artistLibrary, "music.mic", "아티스트"),
         (.albumLibrary, "square.stack", "앨범"),
         (.songLibrary, "music.note", "곡"),
+        (.genreLibrary, "guitars", "장르"),
+        (.composerLibrary, "music.quarternote.3", "작곡가"),
+        (.downloadedLibrary, "arrow.down.circle", "다운로드됨"),
     ]
 
     /// 최근 추가를 마지막으로 새로 받은 시각 (너무 자주 아이패드에 요청하지 않도록)

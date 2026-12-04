@@ -71,7 +71,8 @@ final class MessagesTests: XCTestCase {
     }
 
     func testLibraryCategories() throws {
-        XCTAssertEqual(LibraryCategory.browsable.map(\.label), ["플레이리스트", "앨범", "아티스트", "곡"])
+        XCTAssertEqual(LibraryCategory.browsable.map(\.label),
+                       ["플레이리스트", "앨범", "아티스트", "곡", "장르", "작곡가", "다운로드됨"])
         for c in LibraryCategory.allCases {
             XCTAssertEqual(try roundTrip(LibraryRequest(category: c)).category, c)
         }
@@ -79,6 +80,9 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(LibraryCategory.songLibrary.rawValue, "songLibrary")
         XCTAssertEqual(LibraryCategory.albumLibrary.rawValue, "albumLibrary")
         XCTAssertEqual(LibraryCategory.artistLibrary.rawValue, "artistLibrary")
+        XCTAssertEqual(LibraryCategory.genreLibrary.rawValue, "genreLibrary")
+        XCTAssertEqual(LibraryCategory.composerLibrary.rawValue, "composerLibrary")
+        XCTAssertEqual(LibraryCategory.downloadedLibrary.rawValue, "downloadedLibrary")
     }
 
     func testQualityHintOnlyWhenHiResButLowRate() {
@@ -108,8 +112,12 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(LibrarySort.options(for: .albumLibrary), [.title, .artist, .recent])
         XCTAssertEqual(LibrarySort.options(for: .songLibrary), [.title, .artist, .recent])
         XCTAssertEqual(LibrarySort.options(for: .artistLibrary), [.title, .recent])
+        XCTAssertEqual(LibrarySort.options(for: .downloadedLibrary), [.title, .artist, .recent])
+        XCTAssertTrue(LibrarySort.options(for: .genreLibrary).isEmpty)       // 장르·작곡가는 이름순만
+        XCTAssertTrue(LibrarySort.options(for: .composerLibrary).isEmpty)
         XCTAssertTrue(LibrarySort.options(for: .playlists).isEmpty)      // 플레이리스트는 폴더 구조라 정렬 없음
         XCTAssertEqual(LibrarySort.title.label(for: .artistLibrary), "이름")
+        XCTAssertEqual(LibrarySort.title.label(for: .genreLibrary), "이름")
         XCTAssertEqual(LibrarySort.title.label(for: .albumLibrary), "제목")
         XCTAssertEqual(LibrarySort.recent.label(for: .songLibrary), "최근 추가")
     }

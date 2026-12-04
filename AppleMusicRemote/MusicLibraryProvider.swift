@@ -129,6 +129,9 @@ final class MusicLibraryProvider {
             case .albumLibrary:  all = albumLibraryItems(sort: request.sort ?? .title)
             case .artistLibrary: all = artistLibraryItems(sort: request.sort ?? .title)
             case .songLibrary:   all = songLibraryItems(sort: request.sort ?? .title)
+            case .genreLibrary:  all = genreLibraryItems()
+            case .composerLibrary: all = composerLibraryItems()
+            case .downloadedLibrary: all = songLibraryItems(sort: request.sort ?? .title, downloadedOnly: true)
             }
         }
         return message(request, all)
@@ -266,7 +269,17 @@ final class MusicLibraryProvider {
                 ($0.albumTitle ?? "", $0.discNumber, $0.albumTrackNumber)
                     < ($1.albumTitle ?? "", $1.discNumber, $1.albumTrackNumber)
             }
-        case .albumLibrary, .songLibrary:
+        case .genreLibrary:
+            return songs(matching: MPMediaItemPropertyGenrePersistentID, value: pid).sorted {
+                ($0.artist ?? "", $0.albumTitle ?? "", $0.discNumber, $0.albumTrackNumber)
+                    < ($1.artist ?? "", $1.albumTitle ?? "", $1.discNumber, $1.albumTrackNumber)
+            }
+        case .composerLibrary:
+            return songs(matching: MPMediaItemPropertyComposerPersistentID, value: pid).sorted {
+                ($0.albumTitle ?? "", $0.discNumber, $0.albumTrackNumber)
+                    < ($1.albumTitle ?? "", $1.discNumber, $1.albumTrackNumber)
+            }
+        case .albumLibrary, .songLibrary, .downloadedLibrary:
             return nil
         case .playlists:
             return playlist(id: pid)?.items
@@ -335,10 +348,42 @@ final class MusicLibraryProvider {
         return sort == .recent ? built.sorted { $0.added > $1.added }.map { $0.item } : built.map { $0.item }
     }
 
+    /// 속성(장르·작곡가 ID 등)이 같은 곡들
+    private func songs(matching property: String, value: UInt64) -> [MPMediaItem] {
+        let q = MPMediaQuery.songs()
+        q.addFilterPredicate(MPMediaPropertyPredicate(value: NSNumber(value: value), forProperty: property))
+        return q.items ?? []
+    }
+
+    /// 전체 장르 (곡 수 표시). 장르는 이름만 보여 주므로 썸네일은 만들지 않는다.
+    private func genreLibraryItems() -> [LibraryItem] {
+        (MPMediaQuery.genres().collections ?? []).compactMap { c in
+            guard let rep = c.representativeItem, rep.genrePersistentID != 0 else { return nil }
+            return LibraryItem(id: String(rep.genrePersistentID),
+                               title: (rep.genre?.isEmpty == false ? rep.genre : nil) ?? "기타",
+                               subtitle: "\(c.count)곡", count: c.count)
+        }
+    }
+
+    /// 전체 작곡가 (곡 수 표시)
+    private func composerLibraryItems() -> [LibraryItem] {
+        (MPMediaQuery.composers().collections ?? []).compactMap { c in
+            guard let rep = c.representativeItem, rep.composerPersistentID != 0,
+                  let name = rep.composer, !name.isEmpty else { return nil }
+            return LibraryItem(id: String(rep.composerPersistentID), title: name,
+                               subtitle: "\(c.count)곡", count: c.count)
+        }
+    }
+
     /// 전체 곡 정렬: 제목순(기본) / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순.
     /// MPMediaItem 속성 접근이 느려서(곡마다 라이브러리 조회) 정렬 키를 한 번만 읽어 둔 뒤 정렬한다.
-    private func sortedLibrarySongs(sort: LibrarySort = .title) -> [MPMediaItem] {
-        let items = MPMediaQuery.songs().items ?? []
+    /// downloadedOnly: 클라우드 곡을 빼고 이 기기에 내려받은(로컬) 곡만
+    private func sortedLibrarySongs(sort: LibrarySort = .title, downloadedOnly: Bool = false) -> [MPMediaItem] {
+        let query = MPMediaQuery.songs()
+        if downloadedOnly {
+            query.addFilterPredicate(MPMediaPropertyPredicate(value: false, forProperty: MPMediaItemPropertyIsCloudItem))
+        }
+        let items = query.items ?? []
         switch sort {
         case .title:
             let keyed = items.map { ($0.title ?? "", $0) }
@@ -362,8 +407,8 @@ final class MusicLibraryProvider {
         }
     }
 
-    private func songLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
-        sortedLibrarySongs(sort: sort).map { songItem($0, inAlbum: false) }
+    private func songLibraryItems(sort: LibrarySort = .title, downloadedOnly: Bool = false) -> [LibraryItem] {
+        sortedLibrarySongs(sort: sort, downloadedOnly: downloadedOnly).map { songItem($0, inAlbum: false) }
     }
 
     // MARK: - 현재 앨범
@@ -687,8 +732,9 @@ final class MusicLibraryProvider {
         }
 
         var items: [MPMediaItem]
-        if request.category == .songLibrary {
-            items = sortedLibrarySongs(sort: request.sort ?? .title)   // 화면에서 고른 정렬 순서 그대로
+        if request.category == .songLibrary || request.category == .downloadedLibrary {
+            // 화면에서 고른 정렬 순서 그대로 (다운로드됨은 내려받은 곡만)
+            items = sortedLibrarySongs(sort: request.sort ?? .title, downloadedOnly: request.category == .downloadedLibrary)
         } else {
             items = collectionItems(category: request.category, id: cid) ?? []
         }

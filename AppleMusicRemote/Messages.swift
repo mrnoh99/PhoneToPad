@@ -121,11 +121,15 @@ enum LibraryCategory: String, Codable, CaseIterable, Identifiable {
     case albumLibrary   // 보관함 전체 앨범 목록
     case artistLibrary  // 보관함 전체 아티스트 목록 / 아티스트의 곡(collectionID)
     case songLibrary    // 보관함 전체 곡 목록 (재생은 collectionID "all" + itemID)
+    case genreLibrary   // 보관함 장르 목록 / 장르의 곡(collectionID)
+    case composerLibrary    // 보관함 작곡가 목록 / 작곡가의 곡(collectionID)
+    case downloadedLibrary  // 이 기기에 내려받은(로컬) 곡 목록 (재생은 collectionID "all" + itemID)
 
     var id: String { rawValue }
 
     /// 보관함 탭에서 고를 수 있는 분류
-    static let browsable: [LibraryCategory] = [.playlists, .albumLibrary, .artistLibrary, .songLibrary]
+    static let browsable: [LibraryCategory] = [.playlists, .albumLibrary, .artistLibrary, .songLibrary,
+                                               .genreLibrary, .composerLibrary, .downloadedLibrary]
 
     var label: String {
         switch self {
@@ -133,6 +137,9 @@ enum LibraryCategory: String, Codable, CaseIterable, Identifiable {
         case .albums, .albumLibrary: return "앨범"
         case .artistLibrary: return "아티스트"
         case .songLibrary: return "곡"
+        case .genreLibrary: return "장르"
+        case .composerLibrary: return "작곡가"
+        case .downloadedLibrary: return "다운로드됨"
         }
     }
 }
@@ -164,7 +171,7 @@ enum LibrarySort: String, Codable, CaseIterable, Identifiable {
 
     func label(for category: LibraryCategory) -> String {
         switch self {
-        case .title:  return category == .artistLibrary ? "이름" : "제목"
+        case .title:  return [.artistLibrary, .genreLibrary, .composerLibrary].contains(category) ? "이름" : "제목"
         case .artist: return "아티스트"
         case .recent: return "최근 추가"
         }
@@ -173,7 +180,7 @@ enum LibrarySort: String, Codable, CaseIterable, Identifiable {
     /// 분류별로 고를 수 있는 정렬 (플레이리스트는 폴더 구조가 있어 정렬을 고르지 않는다)
     static func options(for category: LibraryCategory) -> [LibrarySort] {
         switch category {
-        case .albumLibrary, .songLibrary: return [.title, .artist, .recent]
+        case .albumLibrary, .songLibrary, .downloadedLibrary: return [.title, .artist, .recent]
         case .artistLibrary: return [.title, .recent]
         default: return []
         }
