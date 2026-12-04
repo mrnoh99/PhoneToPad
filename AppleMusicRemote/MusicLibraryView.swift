@@ -134,7 +134,11 @@ struct MusicLibraryView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
 
-    @State private var category: LibraryCategory = .playlists
+    /// 마지막으로 보던 분류를 기억해 다시 열 때 복원한다.
+    @State private var category: LibraryCategory = {
+        let raw = UserDefaults.standard.string(forKey: "libraryCategory") ?? ""
+        return LibraryCategory.browsable.first { $0.rawValue == raw } ?? .playlists
+    }()
     @State private var searchText = ""
     @State private var path = NavigationPath()
     /// '현재 재생 중인 플레이리스트' 응답을 기다리는 중
@@ -174,7 +178,7 @@ struct MusicLibraryView: View {
                     CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
                 }
             }
-            .navigationTitle("라이브러리")
+            .navigationTitle("보관함")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: searchPrompt)
             .toolbar {
@@ -203,7 +207,10 @@ struct MusicLibraryView: View {
                 }
             }
         }
-        .onChange(of: category) { _, _ in searchText = "" }
+        .onChange(of: category) { _, new in
+            searchText = ""
+            UserDefaults.standard.set(new.rawValue, forKey: "libraryCategory")
+        }
         // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
         // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
         .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
@@ -390,7 +397,7 @@ private struct PlaylistTreeList: View {
             let visible = rows(in: list.items)
             if visible.isEmpty {
                 LibraryPlaceholder(icon: "music.note.list",
-                                   text: searchText.isEmpty ? "플레이리스트가 없습니다." : "검색 결과가 없습니다.")
+                                   text: searchText.isEmpty ? "표시할 플레이리스트가 없습니다." : "검색 결과가 없습니다.")
             } else {
                 List(visible) { item in
                     if item.isFolder == true {
@@ -409,6 +416,7 @@ private struct PlaylistTreeList: View {
                 }
                 .listStyle(.plain)
                 .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
+                .refreshable { await app.refreshLibrary(.playlistTree) }
             }
         }
     }
@@ -494,6 +502,7 @@ struct LibraryCollectionView: View {
                 TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                           items: displayed, searchText: searchText, showNumbers: false,
                           totalCount: list.totalCount,
+                          onRefresh: { await app.refreshLibrary(request) },
                           onMove: (canReorder && searchText.isEmpty) ? { from, to in
                               var ids = displayed.map(\.id)
                               ids.move(fromOffsets: from, toOffset: to)
@@ -598,8 +607,7 @@ private struct CurrentAlbumView: View {
                                      artJPEG: headerArtJPEG,
                                      onTapArt: { showArt = true }) { shuffle in
                         guard let collectionID else { return }
-                        app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle),
-                                        showNowPlaying: false)
+                        app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle))
                     }
                     // 전체 앨범 보기 ↔ 라이브러리 목록 — 그 자리의 리스트를 교체
                     Button { toggleFullAlbum() } label: {
@@ -631,11 +639,10 @@ private struct CurrentAlbumView: View {
                         LibraryLoadState(app: app, net: net, request: request) { list in
                             TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                                       items: list.items, searchText: searchText, showNumbers: true,
-                                      totalCount: list.totalCount) { item in
+                                      totalCount: list.totalCount,
+                                      onRefresh: { await app.refreshLibrary(request) }) { item in
                                 guard let cid = target?.id ?? list.collectionID else { return }
-                                // 목차를 보면서 곡을 고르는 화면이라 탭을 바꾸지 않고 현재 곡 표시만 갱신
-                                app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id),
-                                                showNowPlaying: false)
+                                app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id))
                             }
                             .equatable()
                         }
@@ -704,8 +711,7 @@ private struct CurrentAlbumView: View {
         guard !storeIDs.isEmpty else { return }
         app.playLibrary(PlayLibraryRequest(category: .albums,
                                            itemID: "store:\(trackID)",
-                                           storeIDs: storeIDs),
-                        showNowPlaying: false)
+                                           storeIDs: storeIDs))
     }
 }
 
@@ -721,9 +727,13 @@ struct TrackList: View {
     let totalCount: Int
     /// true 면 곡이 많을 때 오른쪽에 가나다/ABC 색인을 둔다(검색 중에는 숨김).
     var showIndex: Bool = false
+    /// 지정하면 당겨서 새로고침이 된다(비교에서는 제외)
+    var onRefresh: (() async -> Void)? = nil
     /// 지정하면 편집 모드에서 곡을 끌어 순서를 바꿀 수 있다(검색 중에는 nil).
     var onMove: ((IndexSet, Int) -> Void)? = nil
     let onSelect: (LibraryItem) -> Void
+    /// 길게 누르기 메뉴의 "플레이리스트에 추가"로 고른 곡
+    @State private var pickerSong: LibraryItem?
 
     private var filtered: [LibraryItem] {
         let q = searchText.trimmingCharacters(in: .whitespaces)
@@ -754,7 +764,7 @@ struct TrackList: View {
 
     var body: some View {
         if items.isEmpty {
-            LibraryPlaceholder(icon: "music.note", text: "곡이 없습니다.")
+            LibraryPlaceholder(icon: "music.note", text: "표시할 곡이 없습니다.")
         } else {
             ScrollViewReader { proxy in
                 let cid = currentID   // 행마다 O(n) 탐색을 하지 않도록 한 번만 계산
@@ -774,6 +784,26 @@ struct TrackList: View {
                             TrackMenu(app: app, item: item)
                         }
                         .id(item.id)
+                        // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button {
+                                app.enqueue(itemID: item.id, title: item.title, next: true)
+                            } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                                .tint(.blue)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button {
+                                app.enqueue(itemID: item.id, title: item.title, next: false)
+                            } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+                                .tint(.orange)
+                        }
+                        // 길게 누르면 ⋯ 메뉴와 같은 항목
+                        .contextMenu {
+                            TrackActions(app: app, item: item) {
+                                app.requestLibrary(.playlistTree)
+                                pickerSong = item
+                            }
+                        }
                     }
                     .onMove(perform: onMove)
                     if totalCount > items.count {
@@ -787,6 +817,10 @@ struct TrackList: View {
                 // 현재 곡이 보이도록 스크롤
                 .onAppear {
                     if let id = cid { proxy.scrollTo(id, anchor: .center) }
+                }
+                .refreshableIf(onRefresh)
+                .sheet(item: $pickerSong) { song in
+                    PlaylistPickerSheet(app: app, song: song)
                 }
                 .overlay(alignment: .trailing) {
                     if !letters.isEmpty {

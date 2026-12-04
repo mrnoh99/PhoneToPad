@@ -14,6 +14,7 @@ struct RemoteControlView: View {
     @State private var playOverride: Bool?
     @State private var showLyrics = false
     @State private var showDiag = false
+    @State private var showQueue = false
     @State private var showDetail = false
 
     private var isPlaying: Bool { playOverride ?? app.nowPlaying?.isPlaying ?? false }
@@ -71,6 +72,9 @@ struct RemoteControlView: View {
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+        .sheet(isPresented: $showQueue) {
+            QueueView(app: app, title: "재생 대기열", items: []) { _, _ in }
+        }
         .onChange(of: app.nowPlaying?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }
@@ -277,9 +281,11 @@ struct RemoteControlView: View {
             outputButton
             Spacer()
 
-            Button { app.showNowPlaying = false; app.remoteTab = .library } label: {
+            // Apple Music 처럼 이 위치는 재생 대기열 (보관함으로 가려면 옆의 '앨범' 버튼)
+            Button { showQueue = true } label: {
                 Image(systemName: "list.bullet").font(.system(size: 20))
             }
+            .accessibilityLabel("재생 대기열")
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.85))
             Spacer()

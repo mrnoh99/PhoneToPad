@@ -108,6 +108,15 @@ extension AppModel {
         multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
     }
 
+    /// 당겨서 새로고침: 목록을 다시 받고 응답이 올 때까지(최대 10초) 기다려 새로고침 표시가 알맞게 끝나게 한다.
+    @MainActor func refreshLibrary(_ request: LibraryRequest) async {
+        requestLibrary(request, force: true)
+        for _ in 0..<50 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if !libraryLoading.contains(request) { break }
+        }
+    }
+
     /// 플레이리스트에 곡을 추가했으면 받아 둔 그 플레이리스트의 곡 목록과 전체 목록(곡 수)이 낡은 것이므로 다시 받는다.
     /// 목록을 비우지 않고 갱신만 요청해서(받아 둔 것을 유지) 화면이 깜빡이지 않는다.
     func refreshAfterPlaylistChange() {
@@ -126,10 +135,11 @@ extension AppModel {
             return
         }
         switch ack.command {
-        case .enqueueNext:   showToast("다음에 재생: \(name)")
-        case .enqueueLater:  showToast("맨 뒤에 추가: \(name)")
+        case .enqueueNext:   showToast("다음에 재생: \(name)"); Haptics.success()
+        case .enqueueLater:  showToast("맨 뒤에 추가: \(name)"); Haptics.success()
         case .addToPlaylist:
             showToast("플레이리스트에 추가: \(name)")
+            Haptics.success()
             refreshAfterPlaylistChange()
         default: break
         }

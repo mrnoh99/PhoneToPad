@@ -13,7 +13,7 @@ enum DeviceRole: String {
 }
 
 /// 리모컨 화면의 탭
-enum RemoteTab: Hashable {
+enum RemoteTab: String, Hashable {
     case home
     case new        // 새로운 음악
     case library    // 보관함
@@ -83,7 +83,10 @@ final class AppModel: ObservableObject {
     private var lyricsKey: String?
 
     /// 리모컨: 현재 선택된 탭 (홈 / 새로운 음악 / 보관함 / 검색 / 리모콘)
-    @Published var remoteTab: RemoteTab = .home
+    /// 마지막으로 보던 탭을 기억해 다시 켤 때 복원한다.
+    @Published var remoteTab: RemoteTab = RemoteTab(rawValue: UserDefaults.standard.string(forKey: "remoteTab") ?? "") ?? .home {
+        didSet { UserDefaults.standard.set(remoteTab.rawValue, forKey: "remoteTab") }
+    }
     /// 재생 화면(Now Playing)을 미니플레이어에서 펼쳐 전체화면으로 표시 중인지
     @Published var showNowPlaying = false
     /// 리모컨: 플레이어에게 받은 라이브러리 목록 (요청별 캐시)
@@ -460,13 +463,17 @@ final class AppModel: ObservableObject {
         [.play, .pause, .playPause, .next, .prev, .toggleRepeat, .toggleShuffle]
     func sendCommand(_ c: RemoteCommand) {
         // 연결이 없으면 조용히 사라지지 않고 바로 알린다(재생·이동·반복·셔플 같은 사용자 조작만)
-        if Self.userCommands.contains(c), !requireConnection() { return }
+        if Self.userCommands.contains(c) {
+            guard requireConnection() else { return }
+            Haptics.light()
+        }
         multipeer.send(Packet(command: CommandMessage(command: c, volume: nil),
                               nowPlaying: nil))
     }
 
     /// final == false: 드래그 중간값(unreliable, 에코 없음). true: 손을 뗀 최종값(reliable, 정확한 상태 에코).
     func sendVolume(_ v: Float, final: Bool = true) {
+        if final { Haptics.light() }
         multipeer.send(Packet(command: CommandMessage(command: .setVolume, volume: v, quiet: final ? nil : true)),
                        reliable: final)
     }

@@ -19,6 +19,8 @@ struct BrowseRows: View, Equatable {
     /// 행을 탭했을 때 이동할 컬렉션 분류 (앨범 → .albums, 아티스트 → .artistLibrary)
     let target: LibraryCategory
     let placeholder: String
+    /// 당겨서 새로고침 (비교에서는 제외)
+    var onRefresh: (() async -> Void)? = nil
 
     static func == (l: BrowseRows, r: BrowseRows) -> Bool {
         l.items == r.items && l.target == r.target && l.placeholder == r.placeholder
@@ -34,6 +36,7 @@ struct BrowseRows: View, Equatable {
         }
         .listStyle(.plain)
         .bottomClearance()
+        .refreshableIf(onRefresh)
     }
 }
 
@@ -49,9 +52,10 @@ struct AlbumLibraryList: View {
         LibraryLoadState(app: app, net: net, request: request) { list in
             let rows = browseFilter(list.items, searchText)
             if rows.isEmpty {
-                LibraryPlaceholder(icon: "square.stack", text: searchText.isEmpty ? "앨범이 없습니다." : "검색 결과가 없습니다.")
+                LibraryPlaceholder(icon: "square.stack", text: searchText.isEmpty ? "표시할 앨범이 없습니다." : "검색 결과가 없습니다.")
             } else {
-                BrowseRows(items: rows, thumbs: app.thumbs, target: .albums, placeholder: "square.stack").equatable()
+                BrowseRows(items: rows, thumbs: app.thumbs, target: .albums, placeholder: "square.stack",
+                           onRefresh: { await app.refreshLibrary(request) }).equatable()
             }
         }
     }
@@ -69,9 +73,10 @@ struct ArtistLibraryList: View {
         LibraryLoadState(app: app, net: net, request: request) { list in
             let rows = browseFilter(list.items, searchText)
             if rows.isEmpty {
-                LibraryPlaceholder(icon: "music.mic", text: searchText.isEmpty ? "아티스트가 없습니다." : "검색 결과가 없습니다.")
+                LibraryPlaceholder(icon: "music.mic", text: searchText.isEmpty ? "표시할 아티스트가 없습니다." : "검색 결과가 없습니다.")
             } else {
-                BrowseRows(items: rows, thumbs: app.thumbs, target: .artistLibrary, placeholder: "music.mic").equatable()
+                BrowseRows(items: rows, thumbs: app.thumbs, target: .artistLibrary, placeholder: "music.mic",
+                           onRefresh: { await app.refreshLibrary(request) }).equatable()
             }
         }
     }
@@ -89,7 +94,8 @@ struct SongLibraryList: View {
         LibraryLoadState(app: app, net: net, request: request) { list in
             TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                       items: list.items, searchText: searchText, showNumbers: false,
-                      totalCount: list.totalCount, showIndex: true) { item in
+                      totalCount: list.totalCount, showIndex: true,
+                      onRefresh: { await app.refreshLibrary(request) }) { item in
                 app.playLibrary(PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: item.id))
             }
             .equatable()

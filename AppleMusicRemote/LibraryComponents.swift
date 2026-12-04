@@ -32,7 +32,7 @@ struct LibraryLoadState<Content: View>: View {
                             app.requestLibrary(request, force: true)
                         }
                     } else if list.items.isEmpty, request.current == true || list.playerBuild == nil {
-                        LibraryPlaceholder(icon: "music.note", text: "목록이 비어 있습니다.", detail: list.detail) {
+                        LibraryPlaceholder(icon: "music.note", text: "표시할 항목이 없습니다.", detail: list.detail) {
                             app.requestLibrary(request, force: true)
                         }
                     } else {
@@ -286,5 +286,12 @@ extension View {
     /// 스크롤 목록 맨 아래에 여유 공간을 둬서, 하단 미니플레이어 위로 마지막 항목이 한 줄 더 올라오게 한다.
     func bottomClearance(_ height: CGFloat = 64) -> some View {
         contentMargins(.bottom, height, for: .scrollContent)
+    }
+}
+
+extension View {
+    /// action 이 있을 때만 당겨서 새로고침을 붙인다.
+    @ViewBuilder func refreshableIf(_ action: (() async -> Void)?) -> some View {
+        if let action { self.refreshable { await action() } } else { self }
     }
 }

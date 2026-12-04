@@ -75,7 +75,8 @@ struct QueueView: View {
                     }
                     .listStyle(.plain)
                 } else if items.isEmpty {
-                    LibraryPlaceholder(icon: "music.note.list", text: "대기열이 비어 있습니다.")
+                    LibraryPlaceholder(icon: "music.note.list",
+                                       text: "표시할 대기열이 없습니다. 이 앱에서 재생을 시작하거나 '다음에 재생'을 추가하면 여기에 나옵니다. (Music 앱에서 직접 재생한 곡의 대기열은 볼 수 없습니다.)")
                 } else {
                     List {
                         Section("다음 재생 (\(items.count)곡)") {
@@ -132,27 +133,9 @@ struct TrackMenu: View {
 
     var body: some View {
         Menu {
-            Button {
-                app.enqueue(itemID: item.id, title: item.title, next: true)
-            } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            Button {
-                app.enqueue(itemID: item.id, title: item.title, next: false)
-            } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
-
-            Divider()
-            Button {
+            TrackActions(app: app, item: item) {
                 app.requestLibrary(.playlistTree)   // 목록이 없으면 받아 둔다
                 showPlaylistPicker = true
-            } label: { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
-
-            if let albumID = item.albumID {
-                Button {
-                    // 곡의 부제는 "아티스트 · 앨범" 형태라 아티스트 부분만 넘긴다(전체 앨범 보기의 카탈로그 검색용)
-                    app.pendingAlbumNav = LibraryCollectionRef(
-                        category: .albums, id: albumID,
-                        title: item.albumTitle ?? "앨범",
-                        subtitle: item.subtitle?.components(separatedBy: " · ").first)
-                } label: { Label("앨범으로 이동", systemImage: "square.stack") }
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -165,6 +148,36 @@ struct TrackMenu: View {
         .buttonStyle(.plain)
         .sheet(isPresented: $showPlaylistPicker) {
             PlaylistPickerSheet(app: app, song: item)
+        }
+    }
+}
+
+/// 곡 한 개에 대한 동작 항목 — ⋯ 메뉴와 행 길게 누르기(컨텍스트 메뉴)가 같은 항목을 쓴다.
+struct TrackActions: View {
+    let app: AppModel
+    let item: LibraryItem
+    /// "플레이리스트에 추가" — 선택 시트는 호출한 쪽이 띄운다
+    let onAddToPlaylist: () -> Void
+
+    var body: some View {
+        Button {
+            app.enqueue(itemID: item.id, title: item.title, next: true)
+        } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        Button {
+            app.enqueue(itemID: item.id, title: item.title, next: false)
+        } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+
+        Divider()
+        Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
+
+        if let albumID = item.albumID {
+            Button {
+                // 곡의 부제는 "아티스트 · 앨범" 형태라 아티스트 부분만 넘긴다(전체 앨범 보기의 카탈로그 검색용)
+                app.pendingAlbumNav = LibraryCollectionRef(
+                    category: .albums, id: albumID,
+                    title: item.albumTitle ?? "앨범",
+                    subtitle: item.subtitle?.components(separatedBy: " · ").first)
+            } label: { Label("앨범으로 이동", systemImage: "square.stack") }
         }
     }
 }
@@ -195,7 +208,7 @@ struct PlaylistPickerSheet: View {
                     }
                 } else if playlists.isEmpty {
                     LibraryPlaceholder(icon: "music.note.list",
-                                       text: searchText.isEmpty ? "플레이리스트가 없습니다." : "검색 결과가 없습니다.")
+                                       text: searchText.isEmpty ? "표시할 플레이리스트가 없습니다." : "검색 결과가 없습니다.")
                 } else {
                     List(playlists) { pl in
                         Button {
