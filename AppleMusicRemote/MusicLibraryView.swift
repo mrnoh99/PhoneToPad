@@ -171,7 +171,7 @@ struct MusicLibraryView: View {
                 case .songLibrary:
                     SongLibraryList(app: app, net: net, searchText: searchText)
                 case .albums:
-                    CurrentAlbumView(app: app, net: net, searchText: searchText)
+                    CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
                 }
             }
             .navigationTitle("라이브러리")
@@ -185,7 +185,7 @@ struct MusicLibraryView: View {
                 }
             }
             .navigationDestination(for: CurrentAlbumRef.self) { _ in
-                CurrentAlbumView(app: app, net: net, searchText: "")
+                CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "")
                     .navigationTitle("현재 앨범")
                     .navigationBarTitleDisplayMode(.inline)
             }
@@ -193,7 +193,14 @@ struct MusicLibraryView: View {
                 PlaylistFolderScreen(app: app, net: net, ref: ref)
             }
             .navigationDestination(for: LibraryCollectionRef.self) { ref in
-                LibraryCollectionView(app: app, net: net, ref: ref)
+                if ref.category == .albums {
+                    // 앨범 이동은 어디서든(Now Playing · 곡 메뉴 · 앨범 목록) '전체 앨범 보기'가 있는 같은 화면으로
+                    CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "",
+                                     target: AlbumTarget(id: ref.id, title: ref.title, artist: ref.subtitle))
+                        .navigationBarTitleDisplayMode(.inline)
+                } else {
+                    LibraryCollectionView(app: app, net: net, ref: ref)
+                }
             }
         }
         .onChange(of: category) { _, _ in searchText = "" }
@@ -327,6 +334,13 @@ struct MusicLibraryView: View {
 
 /// '현재 재생 중인 앨범' 화면으로 이동하기 위한 값
 struct CurrentAlbumRef: Hashable {}
+
+/// 앨범 화면(전체 앨범 보기 포함)이 보여줄 앨범을 직접 지정할 때의 값. nil 이면 지금 재생 중인 곡의 앨범.
+struct AlbumTarget: Equatable {
+    var id: String          // 아이패드 보관함의 앨범 persistentID
+    var title: String
+    var artist: String?
+}
 
 extension LibraryRequest {
     /// 전체 플레이리스트(폴더 포함) 목록 요청
@@ -538,15 +552,29 @@ struct LibraryCollectionView: View {
 private struct CurrentAlbumView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
+    /// 앨범 머리의 큰 앨범아트가 도착하면 이 화면만 갱신하기 위해 관찰한다
+    @ObservedObject var thumbs: ThumbStore
     let searchText: String
+    /// nil 이면 지금 재생 중인 곡의 앨범(곡이 바뀌면 자동 갱신), 지정하면 그 앨범
+    var target: AlbumTarget? = nil
     @State private var showArt = false
     @State private var showFull = false
     @State private var loadingFull = false
     @State private var fullAlbum: CatalogArtworkFetcher.AlbumResult?
 
-    private let request = LibraryRequest(category: .albums, current: true)
+    private var request: LibraryRequest {
+        if let target { return LibraryRequest(category: .albums, collectionID: target.id) }
+        return LibraryRequest(category: .albums, current: true)
+    }
+
+    /// 앨범 머리에 보일 앨범아트: 지정 앨범이면 큰 아트(없으면 목록 썸네일), 아니면 지금 곡의 아트
+    private var headerArtJPEG: Data? {
+        if let target { return thumbs.data(for: "L:" + target.id) ?? thumbs.data(for: target.id) }
+        return app.nowPlaying?.artworkJPEG
+    }
 
     private var hasTrack: Bool {
+        if target != nil { return true }
         guard let np = app.nowPlaying else { return false }
         return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
@@ -560,21 +588,21 @@ private struct CurrentAlbumView: View {
             } else {
                 let list = app.libraryLists[request]
                 let np = app.nowPlaying
-                let collectionID = list?.collectionID
+                let collectionID = target?.id ?? list?.collectionID
                 VStack(spacing: 0) {
                     CollectionHeader(app: app,
-                                     title: list?.collectionTitle ?? np?.album ?? "",
-                                     subtitle: list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist,
+                                     title: target?.title ?? list?.collectionTitle ?? np?.album ?? "",
+                                     subtitle: target?.artist ?? list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist,
                                      enabled: net.isConnected && collectionID != nil && !(list?.items.isEmpty ?? true),
                                      showsArt: true,
-                                     artJPEG: np?.artworkJPEG,
+                                     artJPEG: headerArtJPEG,
                                      onTapArt: { showArt = true }) { shuffle in
                         guard let collectionID else { return }
                         app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle),
                                         showNowPlaying: false)
                     }
                     // 전체 앨범 보기 ↔ 라이브러리 목록 — 그 자리의 리스트를 교체
-                    Button { toggleFullAlbum(np: np) } label: {
+                    Button { toggleFullAlbum() } label: {
                         HStack(spacing: 8) {
                             if loadingFull {
                                 ProgressView().controlSize(.small)
@@ -604,7 +632,7 @@ private struct CurrentAlbumView: View {
                             TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                                       items: list.items, searchText: searchText, showNumbers: true,
                                       totalCount: list.totalCount) { item in
-                                guard let cid = list.collectionID else { return }
+                                guard let cid = target?.id ?? list.collectionID else { return }
                                 // 목차를 보면서 곡을 고르는 화면이라 탭을 바꾸지 않고 현재 곡 표시만 갱신
                                 app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id),
                                                 showNowPlaying: false)
@@ -617,42 +645,53 @@ private struct CurrentAlbumView: View {
         }
         .sheet(isPresented: $showArt) {
             let list = app.libraryLists[request]
-            AlbumArtSheet(title: list?.collectionTitle ?? app.nowPlaying?.album ?? "",
-                          subtitle: list?.collectionSubtitle ?? app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist,
+            AlbumArtSheet(title: target?.title ?? list?.collectionTitle ?? app.nowPlaying?.album ?? "",
+                          subtitle: target?.artist ?? list?.collectionSubtitle ?? app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist,
                           artworkURL: list?.collectionArtworkURL.flatMap(URL.init(string:)),
-                          fallbackJPEG: app.nowPlaying?.artworkJPEG)
+                          fallbackJPEG: headerArtJPEG)
         }
-        .onAppear { refreshIfAlbumChanged() }
+        .onAppear {
+            if let target { thumbs.request("L:" + target.id) }   // 지정 앨범: 큰 앨범아트 요청
+            refreshIfAlbumChanged()
+        }
+        // 아래 '현재 곡의 앨범 자동 갱신'은 지정 앨범 화면에는 해당하지 않는다
         .onChange(of: app.currentAlbumKey) { _, _ in
+            guard target == nil else { return }
             fullAlbum = nil
             showFull = false
             refreshIfAlbumChanged()
         }
         .onChange(of: net.isConnected) { _, connected in
+            guard target == nil else { return }
             if connected { app.fetchedAlbumKey = nil; refreshIfAlbumChanged() }
         }
     }
 
     /// 앨범이 바뀌었을 때만 새로 요청 (같은 앨범 안에서 곡이 바뀌면 강조 표시만 갱신)
     private func refreshIfAlbumChanged() {
-        guard net.isConnected, hasTrack, let key = app.currentAlbumKey,
+        guard target == nil, net.isConnected, hasTrack, let key = app.currentAlbumKey,
               app.fetchedAlbumKey != key else { return }
         app.fetchedAlbumKey = key
         app.requestCurrent(.albums)
     }
 
     /// 전체 앨범 ↔ 라이브러리 목록 전환. 처음 켤 때 카탈로그에서 전체 수록곡을 받아온다.
-    private func toggleFullAlbum(np: NowPlayingMessage?) {
+    /// 지정 앨범이면 그 앨범(제목·아티스트)으로, 아니면 지금 재생 중인 곡의 앨범으로 찾는다.
+    private func toggleFullAlbum() {
         if showFull {
             withAnimation(.easeInOut(duration: 0.2)) { showFull = false }
             return
         }
         withAnimation(.easeInOut(duration: 0.2)) { showFull = true }
-        guard fullAlbum == nil, let np else { return }
+        let list = app.libraryLists[request]
+        let np = app.nowPlaying
+        let album = target?.title ?? list?.collectionTitle ?? np?.album ?? ""
+        let artist = target?.artist ?? np?.albumArtist ?? np?.artist ?? ""
+        // 곡 제목은 iTunes 폴백 검색에만 쓰인다: 지정 앨범이면 그 앨범의 첫 곡
+        let title = target != nil ? (list?.items.first?.title ?? "") : (np?.title ?? "")
+        guard fullAlbum == nil, !album.isEmpty else { return }
         loadingFull = true
-        let album = app.libraryLists[request]?.collectionTitle ?? np.album
-        let artist = np.albumArtist ?? np.artist
-        CatalogArtworkFetcher.shared.albumTracks(title: np.title, artist: artist, album: album) { result in
+        CatalogArtworkFetcher.shared.albumTracks(title: title, artist: artist, album: album) { result in
             fullAlbum = result
             loadingFull = false
         }

@@ -177,17 +177,20 @@ final class MusicLibraryProvider {
     }
 
     /// 목록 표시용 작은 앨범아트 썸네일(payload 최소화)
-    private static func thumb(_ item: MPMediaItem?) -> Data? {
+    private static func thumb(_ item: MPMediaItem?, size: CGFloat = 72, quality: CGFloat = 0.55) -> Data? {
         guard let art = item?.artwork,
-              let img = art.image(at: CGSize(width: 72, height: 72)) else { return nil }
-        return img.jpegData(compressionQuality: 0.55)
+              let img = art.image(at: CGSize(width: size, height: size)) else { return nil }
+        return img.jpegData(compressionQuality: quality)
     }
 
     /// 지연 요청된 썸네일 생성 (플레이리스트/폴더/곡 ID). 백그라운드에서 호출.
     func thumbs(for ids: [String]) -> [ThumbEntry] {
         let lists = allPlaylists()
         return ids.map { id in
-            guard let pid = UInt64(id) else { return ThumbEntry(id: id, jpeg: nil) }
+            // "L:<ID>" 는 앨범 화면 머리의 큰 앨범아트(300px) — 목록 썸네일(72px)은 확대하면 흐리다
+            let large = id.hasPrefix("L:")
+            let rawID = large ? String(id.dropFirst(2)) : id
+            guard let pid = UInt64(rawID) else { return ThumbEntry(id: id, jpeg: nil) }
             if let pl = lists.first(where: { $0.persistentID == pid }) {
                 if Self.isFolder(pl) {
                     let kids = lists.filter {
@@ -206,7 +209,8 @@ final class MusicLibraryProvider {
             let item = firstItem(MPMediaItemPropertyPersistentID)
                 ?? firstItem(MPMediaItemPropertyAlbumPersistentID)
                 ?? firstItem(MPMediaItemPropertyArtistPersistentID)
-            return ThumbEntry(id: id, jpeg: Self.thumb(item))
+            return large ? ThumbEntry(id: id, jpeg: Self.thumb(item, size: 300, quality: 0.7))
+                         : ThumbEntry(id: id, jpeg: Self.thumb(item))
         }
     }
 

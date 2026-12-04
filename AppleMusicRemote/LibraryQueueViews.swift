@@ -147,9 +147,11 @@ struct TrackMenu: View {
 
             if let albumID = item.albumID {
                 Button {
+                    // 곡의 부제는 "아티스트 · 앨범" 형태라 아티스트 부분만 넘긴다(전체 앨범 보기의 카탈로그 검색용)
                     app.pendingAlbumNav = LibraryCollectionRef(
                         category: .albums, id: albumID,
-                        title: item.albumTitle ?? "앨범", subtitle: item.subtitle)
+                        title: item.albumTitle ?? "앨범",
+                        subtitle: item.subtitle?.components(separatedBy: " · ").first)
                 } label: { Label("앨범으로 이동", systemImage: "square.stack") }
             }
         } label: {
