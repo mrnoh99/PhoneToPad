@@ -229,6 +229,9 @@ struct MusicLibraryView: View {
                 }
             }
         }
+        // 목록 행 → 상세로 이동할 때의 햅틱: 행에 제스처를 붙이면 NavigationLink 선택을 가로막으므로,
+        // 화면이 실제로 열려 경로가 늘어났을 때 울린다.
+        .onChange(of: path.count) { old, new in if new > old { Haptics.light() } }
         .onChange(of: category) { _, new in
             searchText = ""
             Haptics.selection()
@@ -439,14 +442,12 @@ private struct PlaylistTreeList: View {
                                        subtitle: "\(childCount(of: item.id, in: list.items))개 항목",
                                        leading: .thumb(id: item.id, store: app.thumbs, placeholder: "folder"))
                         }
-                        .simultaneousGesture(TapGesture().onEnded { Haptics.light() })
                     } else {
                         NavigationLink(value: LibraryCollectionRef(category: .playlists, id: item.id,
                                                                    title: item.title, subtitle: item.subtitle)) {
                             LibraryRow(title: item.title, subtitle: item.subtitle,
                                        leading: .thumb(id: item.id, store: app.thumbs, placeholder: "music.note.list"))
                         }
-                        .simultaneousGesture(TapGesture().onEnded { Haptics.light() })
                     }
                 }
                 .listStyle(.plain)
