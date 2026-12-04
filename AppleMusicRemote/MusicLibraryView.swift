@@ -134,114 +134,122 @@ struct MiniPlayerBar: View {
 struct MusicLibraryView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
-
-    /// 분류별로 고른 정렬(기억해서 다시 열 때 복원)
-    @State private var sortRaw: [String: String] = {
-        var d: [String: String] = [:]
-        for c in LibraryCategory.browsable {
-            if let v = UserDefaults.standard.string(forKey: "librarySort.\(c.rawValue)") { d[c.rawValue] = v }
-        }
-        return d
-    }()
-    /// 마지막으로 보던 분류를 기억해 다시 열 때 복원한다.
-    @State private var category: LibraryCategory = {
-        let raw = UserDefaults.standard.string(forKey: "libraryCategory") ?? ""
-        return LibraryCategory.browsable.first { $0.rawValue == raw } ?? .playlists
-    }()
-    @State private var searchText = ""
     @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            LibraryHome(app: app, net: net, thumbs: app.thumbs)
+                .navigationTitle("보관함")
+                .navigationBarTitleDisplayMode(.large)
+                // 분류(플레이리스트·아티스트·앨범·곡) → 목록 화면
+                .navigationDestination(for: LibraryCategory.self) { category in
+                    LibraryCategoryScreen(app: app, net: net, category: category, path: $path)
+                }
+                .navigationDestination(for: CurrentAlbumRef.self) { _ in
+                    CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "")
+                        .navigationTitle("현재 앨범")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+                .navigationDestination(for: PlaylistFolderRef.self) { ref in
+                    PlaylistFolderScreen(app: app, net: net, ref: ref)
+                }
+                .navigationDestination(for: LibraryCollectionRef.self) { ref in
+                    if ref.category == .albums {
+                        // 앨범 이동은 어디서든(Now Playing · 곡 메뉴 · 앨범 목록 · 최근 추가) '전체 앨범 보기'가 있는 같은 화면으로
+                        CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "",
+                                         target: AlbumTarget(id: ref.id, title: ref.title, artist: ref.subtitle))
+                            .navigationBarTitleDisplayMode(.inline)
+                    } else {
+                        LibraryCollectionView(app: app, net: net, ref: ref)
+                    }
+                }
+        }
+        // 목록 행 → 상세로 이동할 때의 햅틱: 행에 제스처를 붙이면 NavigationLink 선택을 가로막으므로,
+        // 화면이 실제로 열려 경로가 늘어났을 때 울린다.
+        .onChange(of: path.count) { old, new in if new > old { Haptics.light() } }
+        // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
+        // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
+        .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
+        .onChange(of: app.pendingCurrentAlbumNav) { _, _ in consumePendingNav() }
+        .onAppear { consumePendingNav() }
+    }
+
+    private func consumePendingNav() {
+        if let ref = app.pendingAlbumNav {
+            path.append(ref)
+            app.pendingAlbumNav = nil
+        } else if app.pendingCurrentAlbumNav {
+            path.append(CurrentAlbumRef())
+            app.pendingCurrentAlbumNav = false
+        }
+    }
+}
+
+/// 보관함 분류 화면(플레이리스트 · 아티스트 · 앨범 · 곡): 목록 + 검색 + 정렬 + 새로고침.
+struct LibraryCategoryScreen: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var net: MultipeerService
+    let category: LibraryCategory
+    @Binding var path: NavigationPath
+
+    @State private var searchText = ""
+    /// 이 분류에서 고른 정렬(기억해서 다시 열 때 복원)
+    @State private var sort: LibrarySort
     /// '현재 재생 중인 플레이리스트' 응답을 기다리는 중
     @State private var waitingCurrentPlaylist = false
     @State private var currentPlaylistError: String?
 
     private let currentPlaylistRequest = LibraryRequest(category: .playlists, current: true)
 
+    init(app: AppModel, net: MultipeerService, category: LibraryCategory, path: Binding<NavigationPath>) {
+        self.app = app
+        self.net = net
+        self.category = category
+        self._path = path
+        let raw = UserDefaults.standard.string(forKey: "librarySort.\(category.rawValue)") ?? ""
+        self._sort = State(initialValue: LibrarySort(rawValue: raw) ?? .title)
+    }
+
     var body: some View {
-        NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                Picker("분류", selection: $category) {
-                    ForEach(LibraryCategory.browsable) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, category == .playlists ? 4 : 8)
-
-                if category == .playlists {
-                    currentPlaylistButton
-                }
-                if category == .albumLibrary {
-                    currentAlbumLink
-                }
-
-                switch category {
-                case .playlists:
-                    PlaylistTreeList(app: app, net: net, parentID: nil, searchText: searchText)
-                case .albumLibrary:
-                    AlbumLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .albumLibrary))
-                case .artistLibrary:
-                    ArtistLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .artistLibrary))
-                case .songLibrary:
-                    SongLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .songLibrary))
-                case .albums:
-                    CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
-                }
+        VStack(spacing: 0) {
+            if category == .playlists {
+                currentPlaylistButton
             }
-            .navigationTitle("보관함")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: searchPrompt)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
-                        let options = LibrarySort.options(for: category)
-                        if !options.isEmpty {
-                            // 정렬: 제목(이름) / 아티스트 / 최근 추가 — 분류별로 기억한다
-                            Menu {
-                                Picker("정렬", selection: Binding(get: { sort(for: category) },
-                                                                set: { setSort($0, for: category) })) {
-                                    ForEach(options) { Text($0.label(for: category)).tag($0) }
-                                }
-                            } label: { Image(systemName: "arrow.up.arrow.down") }
-                                .accessibilityLabel("정렬")
-                        }
-                        Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
-                            .accessibilityLabel("새로고침")
-                            .disabled(!net.isConnected)
+            switch category {
+            case .playlists:
+                PlaylistTreeList(app: app, net: net, parentID: nil, searchText: searchText)
+            case .albumLibrary:
+                AlbumLibraryList(app: app, net: net, searchText: searchText, sort: sort)
+            case .artistLibrary:
+                ArtistLibraryList(app: app, net: net, searchText: searchText, sort: sort)
+            case .songLibrary:
+                SongLibraryList(app: app, net: net, searchText: searchText, sort: sort)
+            case .albums:
+                CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
+            }
+        }
+        .navigationTitle(category.label)
+        .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $searchText, prompt: searchPrompt)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 14) {
+                    let options = LibrarySort.options(for: category)
+                    if !options.isEmpty {
+                        // 정렬: 제목(이름) / 아티스트 / 최근 추가 — 분류별로 기억한다
+                        Menu {
+                            Picker("정렬", selection: Binding(get: { sort }, set: { setSort($0) })) {
+                                ForEach(options) { Text($0.label(for: category)).tag($0) }
+                            }
+                        } label: { Image(systemName: "arrow.up.arrow.down") }
+                            .accessibilityLabel("정렬")
                     }
-                }
-            }
-            .navigationDestination(for: CurrentAlbumRef.self) { _ in
-                CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "")
-                    .navigationTitle("현재 앨범")
-                    .navigationBarTitleDisplayMode(.inline)
-            }
-            .navigationDestination(for: PlaylistFolderRef.self) { ref in
-                PlaylistFolderScreen(app: app, net: net, ref: ref)
-            }
-            .navigationDestination(for: LibraryCollectionRef.self) { ref in
-                if ref.category == .albums {
-                    // 앨범 이동은 어디서든(Now Playing · 곡 메뉴 · 앨범 목록) '전체 앨범 보기'가 있는 같은 화면으로
-                    CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "",
-                                     target: AlbumTarget(id: ref.id, title: ref.title, artist: ref.subtitle))
-                        .navigationBarTitleDisplayMode(.inline)
-                } else {
-                    LibraryCollectionView(app: app, net: net, ref: ref)
+                    Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("새로고침")
+                        .disabled(!net.isConnected)
                 }
             }
         }
-        // 목록 행 → 상세로 이동할 때의 햅틱: 행에 제스처를 붙이면 NavigationLink 선택을 가로막으므로,
-        // 화면이 실제로 열려 경로가 늘어났을 때 울린다.
-        .onChange(of: path.count) { old, new in if new > old { Haptics.light() } }
-        .onChange(of: category) { _, new in
-            searchText = ""
-            Haptics.selection()
-            UserDefaults.standard.set(new.rawValue, forKey: "libraryCategory")
-        }
-        // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
-        // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
-        .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
-        .onChange(of: app.pendingCurrentAlbumNav) { _, _ in consumePendingNav() }
-        .onAppear { consumePendingNav() }
         // '현재 재생 중인 플레이리스트' 응답이 오면 그 플레이리스트 화면으로 이동
         .onChange(of: app.libraryLists[currentPlaylistRequest]) { _, list in
             guard waitingCurrentPlaylist, let list else { return }
@@ -270,24 +278,10 @@ struct MusicLibraryView: View {
         }
     }
 
-    private func sort(for category: LibraryCategory) -> LibrarySort {
-        sortRaw[category.rawValue].flatMap(LibrarySort.init(rawValue:)) ?? .title
-    }
-
-    private func setSort(_ sort: LibrarySort, for category: LibraryCategory) {
+    private func setSort(_ new: LibrarySort) {
         Haptics.selection()
-        sortRaw[category.rawValue] = sort.rawValue
-        UserDefaults.standard.set(sort.rawValue, forKey: "librarySort.\(category.rawValue)")
-    }
-
-    private func consumePendingNav() {
-        if let ref = app.pendingAlbumNav {
-            path.append(ref)
-            app.pendingAlbumNav = nil
-        } else if app.pendingCurrentAlbumNav {
-            path.append(CurrentAlbumRef())
-            app.pendingCurrentAlbumNav = false
-        }
+        sort = new
+        UserDefaults.standard.set(new.rawValue, forKey: "librarySort.\(category.rawValue)")
     }
 
     private var searchPrompt: String {
@@ -297,27 +291,6 @@ struct MusicLibraryView: View {
         case .artistLibrary: return "아티스트 검색"
         case .songLibrary, .albums: return "곡 검색"
         }
-    }
-
-    /// 지금 재생 중인 곡의 앨범(목차)을 여는 버튼
-    private var currentAlbumLink: some View {
-        NavigationLink(value: CurrentAlbumRef()) {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform")
-                Text("현재 재생 중인 앨범").font(.callout.weight(.semibold))
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(app.accent)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
-        .disabled(!net.isConnected)
-        .opacity(net.isConnected ? 1 : 0.4)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
     }
 
     /// 지금 재생 중인 플레이리스트를 다시 여는 버튼
@@ -357,10 +330,9 @@ struct MusicLibraryView: View {
         .padding(.bottom, 6)
     }
 
+    /// 분류 화면 위에 쌓아 연다(뒤로 가면 분류 화면으로 돌아온다)
     private func openPlaylist(_ ref: LibraryCollectionRef) {
-        var newPath = NavigationPath()
-        newPath.append(ref)
-        path = newPath
+        path.append(ref)
     }
 
     private func refresh() {
@@ -370,7 +342,7 @@ struct MusicLibraryView: View {
         case .albums:
             app.requestCurrent(.albums)
         default:
-            app.requestLibrary(.browse(category, sort: sort(for: category)), force: true)
+            app.requestLibrary(.browse(category, sort: sort), force: true)
         }
     }
 }

@@ -187,7 +187,7 @@ final class MusicLibraryProvider {
     func thumbs(for ids: [String]) -> [ThumbEntry] {
         let lists = allPlaylists()
         return ids.map { id in
-            // "L:<ID>" 는 앨범 화면 머리의 큰 앨범아트(300px) — 목록 썸네일(72px)은 확대하면 흐리다
+            // "L:<ID>" 는 앨범 화면 머리·최근 추가 카드의 큰 앨범아트(400px) — 목록 썸네일(72px)은 확대하면 흐리다
             let large = id.hasPrefix("L:")
             let rawID = large ? String(id.dropFirst(2)) : id
             guard let pid = UInt64(rawID) else { return ThumbEntry(id: id, jpeg: nil) }
@@ -209,7 +209,7 @@ final class MusicLibraryProvider {
             let item = firstItem(MPMediaItemPropertyPersistentID)
                 ?? firstItem(MPMediaItemPropertyAlbumPersistentID)
                 ?? firstItem(MPMediaItemPropertyArtistPersistentID)
-            return large ? ThumbEntry(id: id, jpeg: Self.thumb(item, size: 300, quality: 0.7))
+            return large ? ThumbEntry(id: id, jpeg: Self.thumb(item, size: 400, quality: 0.7))
                          : ThumbEntry(id: id, jpeg: Self.thumb(item))
         }
     }
