@@ -108,6 +108,16 @@ struct MiniPlayerBar: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
             .contentShape(Rectangle())
+            // 연결이 끊기면 흐리게 + 아이콘 — 마지막 곡 정보가 지금 상태처럼 보이지 않게
+            .opacity(net.isConnected ? 1 : 0.5)
+            .overlay(alignment: .topTrailing) {
+                if !net.isConnected {
+                    Image(systemName: "wifi.slash")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .padding(6)
+                }
+            }
             .onTapGesture { app.showNowPlaying = true }
             .task(id: np.artworkJPEG) {
                 let d = np.artworkJPEG
@@ -661,6 +671,8 @@ struct TrackList: View {
     let searchText: String
     let showNumbers: Bool
     let totalCount: Int
+    /// true 면 곡이 많을 때 오른쪽에 가나다/ABC 색인을 둔다(검색 중에는 숨김).
+    var showIndex: Bool = false
     /// 지정하면 편집 모드에서 곡을 끌어 순서를 바꿀 수 있다(검색 중에는 nil).
     var onMove: ((IndexSet, Int) -> Void)? = nil
     let onSelect: (LibraryItem) -> Void
@@ -698,6 +710,9 @@ struct TrackList: View {
         } else {
             ScrollViewReader { proxy in
                 let cid = currentID   // 행마다 O(n) 탐색을 하지 않도록 한 번만 계산
+                let letters: [(letter: String, firstID: String)] =
+                    (showIndex && searchText.isEmpty && items.count > 40)
+                    ? IndexLogic.sections(titles: items.map { (id: $0.id, title: $0.title) }) : []
                 List {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
                         let current = item.id == cid
@@ -725,6 +740,27 @@ struct TrackList: View {
                 .onAppear {
                     if let id = cid { proxy.scrollTo(id, anchor: .center) }
                 }
+                .overlay(alignment: .trailing) {
+                    if !letters.isEmpty {
+                        IndexBar(letters: letters.map { $0.letter }) { i in
+                            proxy.scrollTo(letters[i].firstID, anchor: .top)
+                        }
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let cid, items.count > 30 {
+                        Button { withAnimation { proxy.scrollTo(cid, anchor: .center) } } label: {
+                            Image(systemName: "scope")
+                                .font(.system(size: 15, weight: .semibold))
+                                .frame(width: 38, height: 38)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("현재 곡으로 이동")
+                        .padding(.trailing, letters.isEmpty ? 14 : 30)
+                        .padding(.bottom, 76)
+                    }
+                }
             }
         }
     }
@@ -734,7 +770,8 @@ struct TrackList: View {
 extension TrackList: Equatable {
     static func == (l: TrackList, r: TrackList) -> Bool {
         l.items == r.items && l.searchText == r.searchText && l.showNumbers == r.showNumbers
-            && l.totalCount == r.totalCount && l.currentTrack == r.currentTrack && l.accent == r.accent
+            && l.totalCount == r.totalCount && l.showIndex == r.showIndex
+            && l.currentTrack == r.currentTrack && l.accent == r.accent
             && (l.onMove == nil) == (r.onMove == nil)
     }
 }

@@ -22,6 +22,7 @@ enum RemoteCommand: String, Codable {
     case requestThumbs      // 함께 오는 `thumbIDs` 의 썸네일을 요청 (화면에 보일 때 지연 로딩)
     case requestQueue       // 앱이 관리하는 재생 대기열 재전송 요청
     case requestArtwork     // 함께 오는 `artworkID` 의 앨범아트 요청 (곡 정보에는 해시만 실린다)
+    case requestLog         // 상대 기기의 최근 진단 로그 요청 (진단 화면)
 }
 
 struct CommandMessage: Codable {
@@ -269,6 +270,10 @@ struct Packet: Codable {
     var ping: Double? = nil
     var pong: Double? = nil
     var artwork: ArtworkMessage? = nil
+    /// 보낸 기기의 앱 빌드 번호(핑/퐁에 실려 서로 빌드가 다른지 진단 화면에서 보여준다)
+    var build: String? = nil
+    /// requestLog 에 대한 응답: 최근 진단 로그
+    var log: [String]? = nil
 }
 
 extension Packet {
@@ -281,6 +286,7 @@ extension Packet {
         if ack != nil { return "ack" }
         if thumbs != nil { return "thumbs" }
         if artwork != nil { return "artwork" }
+        if log != nil { return "log" }
         if queue != nil { return "queue" }
         if ping != nil { return "ping" }
         if pong != nil { return "pong" }

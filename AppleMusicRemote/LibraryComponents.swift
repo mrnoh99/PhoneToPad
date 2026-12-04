@@ -215,6 +215,45 @@ struct LibraryThumb: View {
     }
 }
 
+/// 목록 오른쪽 가장자리의 색인(가나다·ABC). 누르거나 끌면 해당 글자의 첫 항목으로 이동한다.
+struct IndexBar: View {
+    let letters: [String]
+    let onSelect: (Int) -> Void
+    @State private var active: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                ForEach(Array(letters.enumerated()), id: \.offset) { i, letter in
+                    Text(letter)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(active == i ? Color.white : Color.secondary)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .frame(width: 20)
+            .background(Color.black.opacity(0.001))     // 글자 사이 빈 곳도 터치되도록
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        guard geo.size.height > 0, !letters.isEmpty else { return }
+                        let i = min(max(Int(g.location.y / geo.size.height * CGFloat(letters.count)), 0), letters.count - 1)
+                        if i != active {
+                            active = i
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            onSelect(i)
+                        }
+                    }
+                    .onEnded { _ in active = nil }
+            )
+        }
+        .frame(width: 20)
+        .padding(.vertical, 10)
+        .accessibilityHidden(true)
+    }
+}
+
 /// 재생 중인 곡을 목록에서 찾기 위한 값 (AppModel 전체를 관찰하지 않고 이 값만 비교하기 위함)
 struct CurrentTrackKey: Equatable {
     var itemID: String?

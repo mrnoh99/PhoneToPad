@@ -110,6 +110,10 @@ final class AppModel: ObservableObject {
     var optimisticPlayUntil = Date.distantPast
     var optimisticPlaying = false
     var lastNowPlayingAt = Date.distantPast
+    /// 리모컨: 상대(플레이어)에게서 받은 최근 진단 로그
+    @Published var peerLog: [String] = []
+    /// 목록 요청 시각 (응답까지 걸린 시간을 진단 로그에 남기기 위함)
+    private var libraryRequestedAt: [LibraryRequest: Date] = [:]
     /// 리모컨: 가장 최근에 '플레이리스트에 추가'를 보낸 플레이리스트 (성공 응답 때 그 목록을 갱신)
     var lastAddedPlaylistID: String?
     /// 리모컨: 목록 썸네일 지연 로딩
@@ -294,6 +298,7 @@ final class AppModel: ObservableObject {
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in self?.appQueue = q.entries }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
+        multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
         multipeer.onArtwork = { [weak self] a in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -344,6 +349,10 @@ final class AppModel: ObservableObject {
         multipeer.onLibrary = { [weak self] list in
             guard let self else { return }
             self.libraryLists[list.request] = list
+            if let t0 = self.libraryRequestedAt.removeValue(forKey: list.request) {
+                AppLog.shared.add("목록", "\(list.request.category.rawValue) \(list.items.count)개 · 응답까지 "
+                                  + String(format: "%.1f초", Date().timeIntervalSince(t0)))
+            }
             // 곡 목록을 전부 받았으면, 저장된 '내 순서'에서 삭제된 곡을 걷어낸다
             if let cid = list.request.collectionID, list.error == nil, list.totalCount == list.items.count {
                 let key = self.orderKey(list.request.category, cid)
@@ -502,6 +511,7 @@ final class AppModel: ObservableObject {
         if !force, libraryLists[request] != nil, !staleCachedRequests.contains(request) { return }
         if libraryLoading.contains(request) { return }
         libraryLoading.insert(request)
+        libraryRequestedAt[request] = Date()
         let token = UUID()
         libraryLoadingTokens[request] = token
         multipeer.send(Packet(command: CommandMessage(command: .requestLibrary, library: request)))
@@ -615,6 +625,8 @@ final class AppModel: ObservableObject {
             }
         case .requestQueue:
             sendQueue()
+        case .requestLog:
+            multipeer.send(Packet(log: Array(AppLog.shared.lines.suffix(80))))
         case .requestArtwork:
             if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))

@@ -3,6 +3,7 @@ import UIKit
 
 /// 연결 진단 — 안 붙을 때 원인(경로·권한·PIN·Mac 자동화)을 구분해 보여주고, 최근 로그를 복사할 수 있다.
 struct DiagnosticsView: View {
+    @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
     @ObservedObject private var log = AppLog.shared
     @Environment(\.dismiss) private var dismiss
@@ -18,6 +19,28 @@ struct DiagnosticsView: View {
                     row("Multipeer", net.statusDetail)
                     if let ms = net.rttMs { row("지연", String(format: "%.0f ms", ms)) }
                     if !net.connectedPeerNames.isEmpty { row("상대 기기", net.connectedPeerNames.joined(separator: ", ")) }
+                }
+
+                Section("앱 정보") {
+                    row("이 기기", "v\(AppInfo.version) (\(AppInfo.build)) · \(app.role == .player ? "플레이어" : "리모컨")")
+                    if let peer = net.peerBuild {
+                        row("상대 기기 빌드", peer == AppInfo.build ? "\(peer) (같음)" : "\(peer) — 이 기기와 다름, 같은 빌드로 맞추세요")
+                    } else if net.isConnected {
+                        row("상대 기기 빌드", "확인 중…")
+                    }
+                    if app.role == .remote && net.isConnected {
+                        Button("상대 기기(아이패드) 로그 가져오기") { app.sendCommand(.requestLog) }
+                    }
+                }
+
+                if !app.peerLog.isEmpty {
+                    Section("상대 기기 로그 (\(app.peerLog.count))") {
+                        ForEach(Array(app.peerLog.enumerated().reversed()), id: \.offset) { _, line in
+                            Text(line).font(.caption2.monospaced()).textSelection(.enabled)
+                        }
+                        Button("상대 기기 로그 복사") { UIPasteboard.general.string = app.peerLog.joined(separator: "\n") }
+                            .font(.footnote)
+                    }
                 }
 
                 Section("점검 안내") {

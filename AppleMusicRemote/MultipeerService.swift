@@ -21,6 +21,8 @@ final class MultipeerService: NSObject, ObservableObject {
     @Published var transportName: String = ""
     /// LAN 직접 연결의 진단 상태 문구 (진단 화면 표시용)
     @Published var lanStatus: String = ""
+    /// 상대 기기 앱의 빌드 번호 (핑/퐁으로 받음)
+    @Published var peerBuild: String?
     /// 같은 LAN 의 직접 TCP 연결 (Network.framework). 가능하면 우선 사용하고 Multipeer 는 폴백.
     private let lan = LANTransport()
     /// 리모컨: 마지막 왕복 지연(ms). 플레이어의 메인 스레드 처리 시간까지 포함한다.
@@ -40,6 +42,7 @@ final class MultipeerService: NSObject, ObservableObject {
     var onThumbs: (([ThumbEntry]) -> Void)?
     var onQueue: ((QueueMessage) -> Void)?
     var onArtwork: ((ArtworkMessage) -> Void)?
+    var onLog: (([String]) -> Void)?
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
@@ -182,7 +185,13 @@ final class MultipeerService: NSObject, ObservableObject {
 
     private func handleIncoming(_ data: Data) {
         decodeQueue.async { [weak self] in
-            guard let self, let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+            guard let self else { return }
+            let start = CFAbsoluteTimeGetCurrent()
+            guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+            if data.count > 100_000 {   // 큰 패킷만 기록: 느릴 때 크기와 해석 시간으로 원인을 가린다
+                let ms = Int((CFAbsoluteTimeGetCurrent() - start) * 1000)
+                AppLog.shared.add("수신", "큰 패킷 \(packet.kind) \(data.count / 1024)KB · 해석 \(ms)ms")
+            }
             self.dispatch(packet, bytes: data.count)
         }
     }
@@ -190,7 +199,8 @@ final class MultipeerService: NSObject, ObservableObject {
     private func dispatch(_ packet: Packet, bytes: Int) {
         runOnMain {
             Self.record(&self.inStats, kind: packet.kind, bytes: bytes)
-            if let t = packet.ping { self.send(Packet(pong: t), reliable: false) }
+            if let b = packet.build, b != self.peerBuild { self.peerBuild = b }
+            if let t = packet.ping { self.send(Packet(pong: t, build: AppInfo.build), reliable: false) }
             if let t = packet.pong { self.handlePong(t) }
             if let cmd = packet.command { self.onCommand?(cmd) }
             if let np = packet.nowPlaying { self.onNowPlaying?(np) }
@@ -200,6 +210,7 @@ final class MultipeerService: NSObject, ObservableObject {
             if let t = packet.thumbs { self.onThumbs?(t) }
             if let q = packet.queue { self.onQueue?(q) }
             if let a = packet.artwork { self.onArtwork?(a) }
+            if let l = packet.log { self.onLog?(l) }
         }
     }
 
@@ -245,7 +256,7 @@ final class MultipeerService: NSObject, ObservableObject {
         guard myRole == .remote, pingTimer == nil else { return }
         let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self, self.isConnected else { return }
-            self.send(Packet(ping: CFAbsoluteTimeGetCurrent()), reliable: false)
+            self.send(Packet(ping: CFAbsoluteTimeGetCurrent(), build: AppInfo.build), reliable: false)
         }
         RunLoop.main.add(t, forMode: .common)
         pingTimer = t
@@ -254,6 +265,7 @@ final class MultipeerService: NSObject, ObservableObject {
     private func stopPing() {
         pingTimer?.invalidate()
         pingTimer = nil
+        peerBuild = nil
         rttMs = nil
         rttSamples.removeAll()
         netSummaryLines = []

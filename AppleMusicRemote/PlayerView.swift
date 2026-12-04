@@ -47,7 +47,7 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
-        .sheet(isPresented: $showDiag) { DiagnosticsView(net: net) }
+        .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
         .onChange(of: music.current?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
         }

@@ -78,7 +78,7 @@ struct AppleMusicHomeView: View {
             }
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showDiag) { DiagnosticsView(net: net) }
+            .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

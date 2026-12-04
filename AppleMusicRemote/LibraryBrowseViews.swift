@@ -89,7 +89,7 @@ struct SongLibraryList: View {
         LibraryLoadState(app: app, net: net, request: request) { list in
             TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                       items: list.items, searchText: searchText, showNumbers: false,
-                      totalCount: list.totalCount) { item in
+                      totalCount: list.totalCount, showIndex: true) { item in
                 app.playLibrary(PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: item.id))
             }
             .equatable()
