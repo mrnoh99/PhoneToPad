@@ -50,10 +50,10 @@ struct PlayerView: View {
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
         // 곡이 바뀌거나 화면이 열리면 별표(즐겨찾기) 상태를 확인한다
         .onChange(of: app.nowPlaying?.storeID) { _, new in
-            if let new, !new.isEmpty { app.requestFavorite(storeID: new, force: true) }
+            if let new, !new.isEmpty { app.requestFavorite(storeID: new) }
         }
         .onAppear {
-            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid, force: true) }
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid) }
         }
         .onChange(of: music.current?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }

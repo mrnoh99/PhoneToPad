@@ -79,26 +79,28 @@ extension AppModel {
         }
     }
 
-    /// 플레이어: 이 기기의 Apple Music 계정에서 즐겨찾기를 실제로 바꾸고, 결과(확인·실제 상태)를 리모컨에 알린다.
-    /// 끝나면 실제 상태를 다시 읽어 별표가 항상 진짜 값을 따르게 한다(실패하면 원래대로 돌아간다).
+    /// 플레이어: 이 기기의 Apple Music 계정에서 즐겨찾기를 실제로 바꾸고, 결과(확인·상태)를 리모컨에 알린다.
+    /// 성공하면 요청한 값을 그대로 신뢰한다 — 즐겨찾기 API 로 넣은 별표는 평점 조회에 나타나지 않을 수 있어,
+    /// 다시 읽어 덮어쓰면 별이 도로 꺼져 보인다. 실패하면 원래 상태(평점 기준)를 읽어 되돌린다.
     func performSetFavorite(_ f: FavoriteRequest, wanted: Bool, notifyRemote: Bool) {
         Task { [weak self] in
             var failure: String?
             do {
                 try await FavoriteService.setLoved(storeID: f.storeID, loved: wanted)
             } catch {
-                failure = "즐겨찾기를 바꾸지 못했습니다 (Apple Music 구독·MusicKit 권한 확인)"
-                AppLog.shared.add("즐겨찾기", "실패: \(error)")
+                var detail = ""
+                if case FavoriteService.Failure.all(let d) = error { detail = " — " + d }
+                failure = "즐겨찾기를 바꾸지 못했습니다" + String(detail.prefix(160))
             }
-            let actual = try? await FavoriteService.isLoved(storeID: f.storeID)
+            let state: Bool? = failure == nil ? wanted : (try? await FavoriteService.isLoved(storeID: f.storeID))
             let name = (wanted ? "즐겨찾기에 추가: " : "즐겨찾기에서 해제: ") + (f.title ?? "")
             await MainActor.run {
                 guard let self else { return }
-                if let actual { self.favorites[f.storeID] = actual }
+                if let state { self.favorites[f.storeID] = state }
                 if notifyRemote {
                     self.multipeer.send(Packet(ack: AckMessage(command: .setFavorite, ok: failure == nil,
                                                                message: failure, title: name)))
-                    self.multipeer.send(Packet(favorite: FavoriteState(storeID: f.storeID, loved: actual)))
+                    self.multipeer.send(Packet(favorite: FavoriteState(storeID: f.storeID, loved: state)))
                 }
             }
         }

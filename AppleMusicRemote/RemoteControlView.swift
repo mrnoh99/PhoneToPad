@@ -81,10 +81,10 @@ struct RemoteControlView: View {
         .onChange(of: app.nowPlaying?.isPlaying) { _, _ in playOverride = nil }
         // 곡이 바뀌거나 화면이 열리면 별표 상태를 플레이어에게 확인한다
         .onChange(of: app.nowPlaying?.storeID) { _, new in
-            if let new, !new.isEmpty { app.requestFavorite(storeID: new, force: true) }
+            if let new, !new.isEmpty { app.requestFavorite(storeID: new) }
         }
         .onAppear {
-            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid, force: true) }
+            if let sid = app.nowPlaying?.storeID, !sid.isEmpty { app.requestFavorite(storeID: sid) }
         }
     }
 

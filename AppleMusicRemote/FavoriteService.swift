@@ -2,9 +2,11 @@ import Foundation
 import MusicKit
 
 /// Apple Music 즐겨찾기(별표) — 플레이어(아이패드)의 Apple Music 계정에서 실행한다.
-/// 곡 평점 API: GET/PUT/DELETE /v1/me/ratings/songs/{id}. 개발자 토큰·사용자 토큰은 MusicKit 이 붙인다.
+/// Apple 은 즐겨찾기 API(POST/DELETE /v1/me/favorites?ids[songs]=ID)와 곡 평점(좋아요 1,
+/// PUT/DELETE /v1/me/ratings/songs/{id})을 따로 두므로 둘 다 시도하고, 하나라도 성공하면 성공으로 본다.
+/// 각 시도의 결과는 진단 로그에 남겨 어느 경로가 되는지 알 수 있게 한다.
 enum FavoriteService {
-    enum Failure: Error { case notAuthorized, badURL }
+    enum Failure: Error { case notAuthorized, badURL, all(String) }
 
     private static func ensureAuthorized() async throws {
         var status = MusicAuthorization.currentStatus
@@ -12,31 +14,58 @@ enum FavoriteService {
         guard status == .authorized else { throw Failure.notAuthorized }
     }
 
-    private static func url(_ storeID: String, query: Bool) -> URL? {
-        let base = "https://api.music.apple.com/v1/me/ratings/songs"
-        return query ? URL(string: base + "?ids=" + storeID) : URL(string: base + "/" + storeID)
+    private static func ratingURL(_ storeID: String) -> URL? {
+        URL(string: "https://api.music.apple.com/v1/me/ratings/songs/" + storeID)
     }
 
-    /// 지금 즐겨찾기인지 (평점이 없으면 false)
+    private static func favoritesURL(_ storeID: String) -> URL? {
+        URL(string: "https://api.music.apple.com/v1/me/favorites?ids%5Bsongs%5D=" + storeID)
+    }
+
+    /// 지금 평점이 좋아요(1)인지 (평점이 없으면 false). 즐겨찾기 API 로 넣은 별표는 여기에 나타나지 않을 수 있다.
     static func isLoved(storeID: String) async throws -> Bool {
         try await ensureAuthorized()
-        guard let url = url(storeID, query: true) else { throw Failure.badURL }
+        guard let url = URL(string: "https://api.music.apple.com/v1/me/ratings/songs?ids=" + storeID) else { throw Failure.badURL }
         let response = try await MusicDataRequest(urlRequest: URLRequest(url: url)).response()
         return FavoriteLogic.isLoved(fromRatingsResponse: response.data)
     }
 
-    /// 즐겨찾기 추가(PUT 평점 1) / 해제(DELETE)
+    /// 즐겨찾기 추가/해제. 모든 시도가 실패했을 때만 오류를 던진다(오류에는 각 시도의 사유가 담긴다).
     static func setLoved(storeID: String, loved: Bool) async throws {
         try await ensureAuthorized()
-        guard let url = url(storeID, query: false) else { throw Failure.badURL }
-        var request = URLRequest(url: url)
-        if loved {
-            request.httpMethod = "PUT"
-            request.httpBody = FavoriteLogic.lovedBody
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        } else {
-            request.httpMethod = "DELETE"
+        var succeeded = false
+        var errors: [String] = []
+
+        func attempt(_ label: String, _ request: URLRequest) async {
+            do {
+                _ = try await MusicDataRequest(urlRequest: request).response()
+                succeeded = true
+                AppLog.shared.add("즐겨찾기", "\(label) 성공")
+            } catch {
+                errors.append("\(label): " + String(String(describing: error).prefix(90)))
+                AppLog.shared.add("즐겨찾기", "\(label) 실패 — \(error)")
+            }
         }
-        _ = try await MusicDataRequest(urlRequest: request).response()
+
+        // 1) 즐겨찾기 API (별표)
+        if let url = favoritesURL(storeID) {
+            var request = URLRequest(url: url)
+            request.httpMethod = loved ? "POST" : "DELETE"
+            await attempt(loved ? "즐겨찾기 API 추가" : "즐겨찾기 API 해제", request)
+        }
+        // 2) 곡 평점(좋아요)
+        if let url = ratingURL(storeID) {
+            var request = URLRequest(url: url)
+            if loved {
+                request.httpMethod = "PUT"
+                request.httpBody = FavoriteLogic.lovedBody
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            } else {
+                request.httpMethod = "DELETE"
+            }
+            await attempt(loved ? "평점 API 추가" : "평점 API 해제", request)
+        }
+
+        if !succeeded { throw Failure.all(errors.joined(separator: " / ")) }
     }
 }
