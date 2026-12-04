@@ -689,7 +689,7 @@ private struct CurrentAlbumView: View {
                     .padding(.bottom, 6)
 
                     if showFull {
-                        FullAlbumInlineList(tracks: fullAlbum?.tracks, loading: loadingFull,
+                        FullAlbumInlineList(app: app, tracks: fullAlbum?.tracks, loading: loadingFull,
                                             currentTitle: np?.title ?? "", accent: app.accent,
                                             canPlay: net.isConnected && fullAlbum?.albumStoreID != nil,
                                             inLibrary: inLibraryFlags,
@@ -1136,6 +1136,7 @@ private struct AlbumArtSheet: View {
 
 /// 전체 앨범(카탈로그) 수록곡을 현재 앨범 목록 자리에서 보여주고, 탭하면 재생한다.
 private struct FullAlbumInlineList: View {
+    let app: AppModel
     let tracks: [CatalogArtworkFetcher.AlbumTrack]?
     let loading: Bool
     let currentTitle: String
@@ -1144,6 +1145,8 @@ private struct FullAlbumInlineList: View {
     /// 곡마다 보관함에 있는지 (알 수 없으면 nil). 없는 곡은 클라우드 아이콘으로 표시한다.
     var inLibrary: [Bool]? = nil
     var onPlay: (CatalogArtworkFetcher.AlbumTrack) -> Void = { _ in }
+    /// 길게 누르기 메뉴의 "플레이리스트에 추가"로 고른 곡
+    @State private var pickerSong: LibraryItem?
 
     var body: some View {
         if loading && tracks == nil {
@@ -1158,7 +1161,10 @@ private struct FullAlbumInlineList: View {
                     ForEach(Array(tracks.enumerated()), id: \.offset) { idx, tr in
                         let cur = tr.title.lowercased() == currentTitle.lowercased()
                         let playable = canPlay && tr.storeID != nil
-                        Button { if playable { onPlay(tr) } } label: {
+                        // 카탈로그 곡은 store ID 로 대기열 추가·플레이리스트 추가를 한다(보관함 곡 목록과 같은 동작)
+                        let item = tr.storeID.map { LibraryItem(id: "store:" + $0, title: tr.title) }
+                        HStack(spacing: 0) {
+                        Button { Haptics.light(); if playable { onPlay(tr) } } label: {
                             HStack(spacing: 12) {
                                 Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
                                     .font(.callout.monospacedDigit())
@@ -1184,7 +1190,33 @@ private struct FullAlbumInlineList: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!playable)
+                            if let item { TrackMenu(app: app, item: item) }
+                        }
                         .id(idx)
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            if let item {
+                                Button {
+                                    app.enqueue(itemID: item.id, title: item.title, next: true)
+                                } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                                    .tint(.blue)
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if let item {
+                                Button {
+                                    app.enqueue(itemID: item.id, title: item.title, next: false)
+                                } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+                                    .tint(.orange)
+                            }
+                        }
+                        .contextMenu {
+                            if let item {
+                                TrackActions(app: app, item: item) {
+                                    app.requestLibrary(.playlistTree)
+                                    pickerSong = item
+                                }
+                            }
+                        }
                     }
                     Text((canPlay ? "전체 \(tracks.count)곡 · 탭해서 재생" : "전체 \(tracks.count)곡")
                          + ((inLibrary?.contains(false) ?? false) ? " · ☁︎ 표시는 보관함에 없는 곡" : ""))
@@ -1192,6 +1224,9 @@ private struct FullAlbumInlineList: View {
                 }
                 .listStyle(.plain)
                 .bottomClearance()   // 미니플레이어에 마지막 항목이 가려지지 않게 하단 여유
+                .sheet(item: $pickerSong) { song in
+                    PlaylistPickerSheet(app: app, song: song)
+                }
                 .onAppear {
                     if let i = tracks.firstIndex(where: { $0.title.lowercased() == currentTitle.lowercased() }) {
                         proxy.scrollTo(i, anchor: .center)
