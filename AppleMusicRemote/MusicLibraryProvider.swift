@@ -126,9 +126,9 @@ final class MusicLibraryProvider {
             switch request.category {
             case .playlists: all = playlistTree()
             case .albums:    all = []      // 앨범은 current 또는 collectionID 로 요청
-            case .albumLibrary:  all = albumLibraryItems()
-            case .artistLibrary: all = artistLibraryItems()
-            case .songLibrary:   all = songLibraryItems()
+            case .albumLibrary:  all = albumLibraryItems(sort: request.sort ?? .title)
+            case .artistLibrary: all = artistLibraryItems(sort: request.sort ?? .title)
+            case .songLibrary:   all = songLibraryItems(sort: request.sort ?? .title)
             }
         }
         return message(request, all)
@@ -293,35 +293,76 @@ final class MusicLibraryProvider {
     // MARK: - 보관함 전체 목록 (앨범 · 아티스트 · 곡)
 
     /// 전체 앨범(제목순). 썸네일은 화면에 보일 때 따로 받는다.
-    private func albumLibraryItems() -> [LibraryItem] {
-        (MPMediaQuery.albums().collections ?? []).compactMap { c in
+    /// 앨범은 기본이 제목순. 아티스트순 / 최근 추가순(앨범 안 곡 중 가장 최근에 추가된 날짜)도 지원.
+    private func albumLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
+        let built: [(item: LibraryItem, added: Date)] = (MPMediaQuery.albums().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.albumPersistentID != 0 else { return nil }
-            return LibraryItem(id: String(rep.albumPersistentID),
-                               title: rep.albumTitle ?? "알 수 없는 앨범",
-                               subtitle: rep.albumArtist ?? rep.artist,
-                               count: c.count)
+            let item = LibraryItem(id: String(rep.albumPersistentID),
+                                   title: rep.albumTitle ?? "알 수 없는 앨범",
+                                   subtitle: rep.albumArtist ?? rep.artist,
+                                   count: c.count)
+            let added = sort == .recent ? (c.items.map { $0.dateAdded }.max() ?? .distantPast) : .distantPast
+            return (item, added)
+        }
+        switch sort {
+        case .title:
+            return built.map { $0.item }
+        case .artist:
+            return built.sorted {
+                let a = $0.item.subtitle ?? "", b = $1.item.subtitle ?? ""
+                let c = a.localizedStandardCompare(b)
+                return c != .orderedSame ? c == .orderedAscending
+                    : $0.item.title.localizedStandardCompare($1.item.title) == .orderedAscending
+            }.map { $0.item }
+        case .recent:
+            return built.sorted { $0.added > $1.added }.map { $0.item }
         }
     }
 
     /// 전체 아티스트
-    private func artistLibraryItems() -> [LibraryItem] {
-        (MPMediaQuery.artists().collections ?? []).compactMap { c in
+    /// 아티스트는 기본이 이름순. 최근 추가순(아티스트의 곡 중 가장 최근에 추가된 날짜)도 지원.
+    private func artistLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
+        let built: [(item: LibraryItem, added: Date)] = (MPMediaQuery.artists().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.artistPersistentID != 0 else { return nil }
-            return LibraryItem(id: String(rep.artistPersistentID),
-                               title: rep.artist ?? "알 수 없는 아티스트",
-                               subtitle: "\(c.count)곡",
-                               count: c.count)
+            let item = LibraryItem(id: String(rep.artistPersistentID),
+                                   title: rep.artist ?? "알 수 없는 아티스트",
+                                   subtitle: "\(c.count)곡",
+                                   count: c.count)
+            let added = sort == .recent ? (c.items.map { $0.dateAdded }.max() ?? .distantPast) : .distantPast
+            return (item, added)
+        }
+        return sort == .recent ? built.sorted { $0.added > $1.added }.map { $0.item } : built.map { $0.item }
+    }
+
+    /// 전체 곡 정렬: 제목순(기본) / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순.
+    /// MPMediaItem 속성 접근이 느려서(곡마다 라이브러리 조회) 정렬 키를 한 번만 읽어 둔 뒤 정렬한다.
+    private func sortedLibrarySongs(sort: LibrarySort = .title) -> [MPMediaItem] {
+        let items = MPMediaQuery.songs().items ?? []
+        switch sort {
+        case .title:
+            let keyed = items.map { ($0.title ?? "", $0) }
+            return keyed.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }.map { $0.1 }
+        case .artist:
+            struct Key { let artist: String; let album: String; let disc: Int; let track: Int; let item: MPMediaItem }
+            let keyed = items.map {
+                Key(artist: $0.artist ?? "", album: $0.albumTitle ?? "", disc: $0.discNumber,
+                    track: $0.albumTrackNumber, item: $0)
+            }
+            return keyed.sorted {
+                let c = $0.artist.localizedStandardCompare($1.artist)
+                if c != .orderedSame { return c == .orderedAscending }
+                let d = $0.album.localizedStandardCompare($1.album)
+                if d != .orderedSame { return d == .orderedAscending }
+                return ($0.disc, $0.track) < ($1.disc, $1.track)
+            }.map { $0.item }
+        case .recent:
+            let keyed = items.map { ($0.dateAdded, $0) }
+            return keyed.sorted { $0.0 > $1.0 }.map { $0.1 }
         }
     }
 
-    /// 제목순 전체 곡. MPMediaItem 속성 접근이 느려서(곡마다 라이브러리 조회) 제목을 한 번만 읽어 정렬한다.
-    private func sortedLibrarySongs() -> [MPMediaItem] {
-        let keyed = (MPMediaQuery.songs().items ?? []).map { ($0.title ?? "", $0) }
-        return keyed.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }.map { $0.1 }
-    }
-
-    private func songLibraryItems() -> [LibraryItem] {
-        sortedLibrarySongs().map { songItem($0, inAlbum: false) }
+    private func songLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
+        sortedLibrarySongs(sort: sort).map { songItem($0, inAlbum: false) }
     }
 
     // MARK: - 현재 앨범
@@ -644,7 +685,12 @@ final class MusicLibraryProvider {
             return true
         }
 
-        var items = collectionItems(category: request.category, id: cid) ?? []
+        var items: [MPMediaItem]
+        if request.category == .songLibrary {
+            items = sortedLibrarySongs(sort: request.sort ?? .title)   // 화면에서 고른 정렬 순서 그대로
+        } else {
+            items = collectionItems(category: request.category, id: cid) ?? []
+        }
         guard !items.isEmpty else { return false }
         // 리모컨의 '내 순서'가 있으면 그 순서로 큐를 만든다(없는 곡은 원래 순서로 뒤에)
         items = CustomOrder.apply(items, order: request.orderedIDs, id: { String($0.persistentID) })

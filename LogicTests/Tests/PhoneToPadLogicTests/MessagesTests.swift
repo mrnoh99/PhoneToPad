@@ -103,4 +103,32 @@ final class MessagesTests: XCTestCase {
         np.output = AudioOutputInfo(portType: "USBAudio", sampleRate: 48000)
         XCTAssertEqual(np.outputLines.count, 4)               // + 불일치 안내
     }
+
+    func testLibrarySortOptionsAndLabels() {
+        XCTAssertEqual(LibrarySort.options(for: .albumLibrary), [.title, .artist, .recent])
+        XCTAssertEqual(LibrarySort.options(for: .songLibrary), [.title, .artist, .recent])
+        XCTAssertEqual(LibrarySort.options(for: .artistLibrary), [.title, .recent])
+        XCTAssertTrue(LibrarySort.options(for: .playlists).isEmpty)      // 플레이리스트는 폴더 구조라 정렬 없음
+        XCTAssertEqual(LibrarySort.title.label(for: .artistLibrary), "이름")
+        XCTAssertEqual(LibrarySort.title.label(for: .albumLibrary), "제목")
+        XCTAssertEqual(LibrarySort.recent.label(for: .songLibrary), "최근 추가")
+    }
+
+    func testBrowseRequestNormalizesDefaultSort() throws {
+        // 기본(제목) 정렬은 nil — 캐시 키·디스크 캐시와 이전 빌드 요청과 같아야 한다
+        XCTAssertEqual(LibraryRequest.browse(.songLibrary), LibraryRequest(category: .songLibrary))
+        XCTAssertEqual(LibraryRequest.browse(.songLibrary, sort: .title).sort, nil)
+        XCTAssertNotEqual(LibraryRequest.browse(.songLibrary, sort: .recent), LibraryRequest.browse(.songLibrary))
+        XCTAssertEqual(try roundTrip(LibraryRequest.browse(.albumLibrary, sort: .artist)).sort, .artist)
+    }
+
+    func testSortFieldIsBackwardCompatible() throws {
+        // 이전 빌드가 보낸 요청(정렬 필드 없음)도 해석돼야 한다
+        let old = #"{"category":"songLibrary"}"#
+        XCTAssertNil(try JSONDecoder().decode(LibraryRequest.self, from: Data(old.utf8)).sort)
+        let play = #"{"category":"songLibrary","collectionID":"all","itemID":"1"}"#
+        XCTAssertNil(try JSONDecoder().decode(PlayLibraryRequest.self, from: Data(play.utf8)).sort)
+        let withSort = PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: "1", sort: .recent)
+        XCTAssertEqual(try roundTrip(withSort).sort, .recent)
+    }
 }

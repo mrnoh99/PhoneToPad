@@ -134,6 +134,14 @@ struct MusicLibraryView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
 
+    /// 분류별로 고른 정렬(기억해서 다시 열 때 복원)
+    @State private var sortRaw: [String: String] = {
+        var d: [String: String] = [:]
+        for c in LibraryCategory.browsable {
+            if let v = UserDefaults.standard.string(forKey: "librarySort.\(c.rawValue)") { d[c.rawValue] = v }
+        }
+        return d
+    }()
     /// 마지막으로 보던 분류를 기억해 다시 열 때 복원한다.
     @State private var category: LibraryCategory = {
         let raw = UserDefaults.standard.string(forKey: "libraryCategory") ?? ""
@@ -169,11 +177,11 @@ struct MusicLibraryView: View {
                 case .playlists:
                     PlaylistTreeList(app: app, net: net, parentID: nil, searchText: searchText)
                 case .albumLibrary:
-                    AlbumLibraryList(app: app, net: net, searchText: searchText)
+                    AlbumLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .albumLibrary))
                 case .artistLibrary:
-                    ArtistLibraryList(app: app, net: net, searchText: searchText)
+                    ArtistLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .artistLibrary))
                 case .songLibrary:
-                    SongLibraryList(app: app, net: net, searchText: searchText)
+                    SongLibraryList(app: app, net: net, searchText: searchText, sort: sort(for: .songLibrary))
                 case .albums:
                     CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: searchText)
                 }
@@ -183,9 +191,22 @@ struct MusicLibraryView: View {
             .searchable(text: $searchText, prompt: searchPrompt)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
-                        .accessibilityLabel("새로고침")
-                        .disabled(!net.isConnected)
+                    HStack(spacing: 14) {
+                        let options = LibrarySort.options(for: category)
+                        if !options.isEmpty {
+                            // 정렬: 제목(이름) / 아티스트 / 최근 추가 — 분류별로 기억한다
+                            Menu {
+                                Picker("정렬", selection: Binding(get: { sort(for: category) },
+                                                                set: { setSort($0, for: category) })) {
+                                    ForEach(options) { Text($0.label(for: category)).tag($0) }
+                                }
+                            } label: { Image(systemName: "arrow.up.arrow.down") }
+                                .accessibilityLabel("정렬")
+                        }
+                        Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel("새로고침")
+                            .disabled(!net.isConnected)
+                    }
                 }
             }
             .navigationDestination(for: CurrentAlbumRef.self) { _ in
@@ -242,6 +263,15 @@ struct MusicLibraryView: View {
         } message: {
             Text(currentPlaylistError ?? "")
         }
+    }
+
+    private func sort(for category: LibraryCategory) -> LibrarySort {
+        sortRaw[category.rawValue].flatMap(LibrarySort.init(rawValue:)) ?? .title
+    }
+
+    private func setSort(_ sort: LibrarySort, for category: LibraryCategory) {
+        sortRaw[category.rawValue] = sort.rawValue
+        UserDefaults.standard.set(sort.rawValue, forKey: "librarySort.\(category.rawValue)")
     }
 
     private func consumePendingNav() {
@@ -334,7 +364,7 @@ struct MusicLibraryView: View {
         case .albums:
             app.requestCurrent(.albums)
         default:
-            app.requestLibrary(LibraryRequest(category: category), force: true)
+            app.requestLibrary(.browse(category, sort: sort(for: category)), force: true)
         }
     }
 }

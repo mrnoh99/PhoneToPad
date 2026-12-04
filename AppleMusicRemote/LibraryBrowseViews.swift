@@ -45,8 +45,9 @@ struct AlbumLibraryList: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
     let searchText: String
+    var sort: LibrarySort = .title
 
-    private let request = LibraryRequest(category: .albumLibrary)
+    private var request: LibraryRequest { .browse(.albumLibrary, sort: sort) }
 
     var body: some View {
         LibraryLoadState(app: app, net: net, request: request) { list in
@@ -66,8 +67,9 @@ struct ArtistLibraryList: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
     let searchText: String
+    var sort: LibrarySort = .title
 
-    private let request = LibraryRequest(category: .artistLibrary)
+    private var request: LibraryRequest { .browse(.artistLibrary, sort: sort) }
 
     var body: some View {
         LibraryLoadState(app: app, net: net, request: request) { list in
@@ -87,16 +89,19 @@ struct SongLibraryList: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
     let searchText: String
+    var sort: LibrarySort = .title
 
-    private let request = LibraryRequest(category: .songLibrary)
+    private var request: LibraryRequest { .browse(.songLibrary, sort: sort) }
 
     var body: some View {
         LibraryLoadState(app: app, net: net, request: request) { list in
             TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
                       items: list.items, searchText: searchText, showNumbers: false,
-                      totalCount: list.totalCount, showIndex: true,
+                      totalCount: list.totalCount, showIndex: sort == .title,   // 가나다 색인은 제목순일 때만
                       onRefresh: { await app.refreshLibrary(request) }) { item in
-                app.playLibrary(PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: item.id))
+                // 고른 정렬 순서 그대로 큐를 만들어 그 곡부터 재생
+                app.playLibrary(PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: item.id,
+                                                   sort: sort == .title ? nil : sort))
             }
             .equatable()
         }

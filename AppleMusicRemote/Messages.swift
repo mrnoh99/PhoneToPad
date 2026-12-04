@@ -129,6 +129,39 @@ struct LibraryRequest: Codable, Hashable {
     var category: LibraryCategory
     var collectionID: String? = nil
     var current: Bool? = nil
+    /// 전체 목록(앨범·아티스트·곡)의 정렬. nil 이면 기본(제목/이름순).
+    var sort: LibrarySort? = nil
+
+    /// 전체 목록 요청. 기본 정렬(제목)은 nil 로 정규화해 캐시 키·디스크 캐시와 같게 둔다.
+    static func browse(_ category: LibraryCategory, sort: LibrarySort = .title) -> LibraryRequest {
+        LibraryRequest(category: category, sort: sort == .title ? nil : sort)
+    }
+}
+
+/// 보관함 전체 목록의 정렬 기준
+enum LibrarySort: String, Codable, CaseIterable, Identifiable {
+    case title      // 제목(앨범·곡) / 이름(아티스트)
+    case artist     // 아티스트
+    case recent     // 최근 추가
+
+    var id: String { rawValue }
+
+    func label(for category: LibraryCategory) -> String {
+        switch self {
+        case .title:  return category == .artistLibrary ? "이름" : "제목"
+        case .artist: return "아티스트"
+        case .recent: return "최근 추가"
+        }
+    }
+
+    /// 분류별로 고를 수 있는 정렬 (플레이리스트는 폴더 구조가 있어 정렬을 고르지 않는다)
+    static func options(for category: LibraryCategory) -> [LibrarySort] {
+        switch category {
+        case .albumLibrary, .songLibrary: return [.title, .artist, .recent]
+        case .artistLibrary: return [.title, .recent]
+        default: return []
+        }
+    }
 }
 
 /// 리모컨 → 플레이어: 재생 요청.
@@ -142,6 +175,8 @@ struct PlayLibraryRequest: Codable, Equatable {
     var storeIDs: [String]? = nil
     /// 리모컨의 '내 순서'. 지정하면 컬렉션 곡을 이 ID 순서로 큐에 넣는다(없는 곡은 원래 순서로 뒤에).
     var orderedIDs: [String]? = nil
+    /// 전체 곡(songLibrary) 재생 시 화면에서 고른 정렬 — 이 순서로 큐를 만든다. nil 이면 제목순.
+    var sort: LibrarySort? = nil
 }
 
 /// 목록의 한 항목 (앨범아트 없이 가벼운 텍스트만)
