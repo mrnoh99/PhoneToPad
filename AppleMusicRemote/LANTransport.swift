@@ -30,6 +30,7 @@ final class LANTransport {
     private var browser: NWBrowser?
     private var connection: NWConnection?
     private var reconnectScheduled = false
+    private var watchdog: Timer?
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
 
     private func setStatus(_ text: String) {
@@ -49,13 +50,14 @@ final class LANTransport {
         generation += 1
         switch role {
         case .player: startListening()
-        case .remote: startBrowsing()
+        case .remote: startBrowsing(); startWatchdog()
         case .unset:  break
         }
     }
 
     func stop() {
         generation += 1
+        watchdog?.invalidate(); watchdog = nil
         listener?.cancel(); listener = nil
         browser?.cancel(); browser = nil
         let wasReady = isReady
@@ -79,7 +81,7 @@ final class LANTransport {
         switch role {
         case .player: if listener == nil { startListening() }
         case .remote:
-            if browser == nil { startBrowsing() } else { tryConnectFromResults() }
+            if connection == nil { restartBrowser() }
         case .unset: break
         }
     }
@@ -157,12 +159,13 @@ final class LANTransport {
         let gen = generation
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil),
                           using: Self.makeParameters())
-        b.browseResultsChangedHandler = { [weak self] _, _ in
-            guard let self, gen == self.generation else { return }
+        b.browseResultsChangedHandler = { [weak self, weak b] _, _ in
+            guard let self, let b, gen == self.generation, self.browser === b else { return }
             self.tryConnectFromResults()
         }
-        b.stateUpdateHandler = { [weak self] state in
-            guard let self, gen == self.generation else { return }
+        b.stateUpdateHandler = { [weak self, weak b] state in
+            // 교체된 이전 탐색기의 늦은 콜백이 새 탐색기를 지우지 않도록 자기 자신일 때만 처리
+            guard let self, let b, gen == self.generation, self.browser === b else { return }
             switch state {
             case .ready:
                 self.setStatus("탐색 중 — 같은 PIN 의 플레이어를 찾는 중")
@@ -180,6 +183,28 @@ final class LANTransport {
         }
         browser = b
         b.start(queue: .main)
+    }
+
+    /// 탐색기를 새로 만든다. 앱이 백그라운드에 갔다 오거나 네트워크가 바뀌면 mDNSResponder 연결이
+    /// 끊겨(-65569 DefunctConnection) 탐색기가 아무것도 못 찾는 채로 남을 수 있어서다.
+    private func restartBrowser() {
+        guard role == .remote else { return }
+        browser?.cancel()
+        browser = nil
+        startBrowsing()
+    }
+
+    /// 접속 전까지 8초마다 탐색기를 새로 시작해, 죽은 탐색기가 오류를 보고할 때까지 기다리지 않게 한다.
+    private func startWatchdog() {
+        watchdog?.invalidate()
+        let gen = generation
+        let t = Timer(timeInterval: 8, repeats: true) { [weak self] _ in
+            guard let self, gen == self.generation, self.role == .remote,
+                  !self.isReady, self.connection == nil else { return }
+            self.restartBrowser()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        watchdog = t
     }
 
     private func tryConnectFromResults() {
