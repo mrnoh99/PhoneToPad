@@ -26,6 +26,8 @@ struct AppleMusicHomeView: View {
     @State private var searchSections: [HomeSection] = []
     @State private var loading = false
     @State private var errorText: String?
+    /// 마지막으로 불러온 시각 — 홈 탭을 다시 열 때 오래됐으면 새로 불러온다
+    @State private var lastLoadedAt: Date?
     @State private var searchTask: Task<Void, Never>?
     @State private var selectedPlaylist: Playlist?
 
@@ -112,6 +114,12 @@ struct AppleMusicHomeView: View {
             }
         }
         .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
+        // 다른 탭에서 곡을 재생하고 홈으로 돌아오면 '최근 재생'이 갱신되도록 (이미 표시 중인 내용은 지우지 않고 갱신)
+        .onAppear {
+            guard mode == .home, auth == .authorized, let t = lastLoadedAt,
+                  Date().timeIntervalSince(t) > 15, !loading else { return }
+            Task { await loadHome() }
+        }
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
     }
 
@@ -160,7 +168,7 @@ struct AppleMusicHomeView: View {
 
     private func loadHome() async {
         loading = true; errorText = nil
-        defer { loading = false }
+        defer { loading = false; lastLoadedAt = Date() }
         do {
             // 홈 = 최근 재생 + 개인 맞춤 추천, 새로운 음악/검색 둘러보기 = 차트. (홈이 비었다고 차트로 대체하지 않는다 — 두 화면이 같아 보이던 원인)
             homeSections = mode == .home ? await loadForYou() : try await loadCharts()
@@ -195,13 +203,19 @@ struct AppleMusicHomeView: View {
     /// 최근 재생한 앨범·플레이리스트
     private func loadRecentlyPlayed() async throws -> [HomeRow] {
         let resp = try await MusicRecentlyPlayedContainerRequest().response()
-        return resp.items.compactMap { item -> HomeRow? in
+        let entries: [(row: HomeRow, played: Date?)] = resp.items.compactMap { item in
             switch item {
-            case .album(let a): return albumRow(a)
-            case .playlist(let p): return playlistRow(p)
+            case .album(let a): return (albumRow(a), a.lastPlayedDate)
+            case .playlist(let p): return (playlistRow(p), p.lastPlayedDate)
             default: return nil
             }
         }
+        // 모든 항목의 재생 날짜를 알면 최근에 재생한 것이 맨 위로 오게 정렬한다.
+        // 하나라도 모르면(날짜가 없는 항목) 섞이지 않도록 Apple 이 준 순서(최근순)를 그대로 쓴다.
+        if entries.allSatisfy({ $0.played != nil }) {
+            return entries.sorted { ($0.played ?? .distantPast) > ($1.played ?? .distantPast) }.map { $0.row }
+        }
+        return entries.map { $0.row }
     }
 
     /// 인기 차트 (앨범/플레이리스트/노래)
