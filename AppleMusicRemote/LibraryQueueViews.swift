@@ -25,10 +25,9 @@ struct QueueView: View {
         guard !entries.isEmpty else { return [] }
         let np = app.nowPlaying
         let storeID = np?.storeID.map { MusicLibraryProvider.storePrefix + $0 }
-        if let idx = entries.firstIndex(where: { $0.id == np?.itemID || $0.id == storeID }) {
-            return Array(entries[idx...])
-        }
-        return entries
+        // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
+        guard let idx = entries.firstIndex(where: { $0.id == np?.itemID || $0.id == storeID }) else { return [] }
+        return Array(entries[idx...])
     }
     private func isCurrent(_ e: QueueEntry) -> Bool {
         guard let np = app.nowPlaying else { return false }

@@ -23,7 +23,23 @@ final class MusicLibraryProvider {
     /// 리모컨에서 마지막으로 재생한 플레이리스트(현재 플레이리스트 찾기에 우선 사용)
     private var lastPlayedPlaylistID: UInt64?
     /// 이 앱이 시작/조작한 재생 대기열(시스템 큐는 읽을 수 없어 앱이 직접 기록). 변경 시 onQueueChanged.
-    private(set) var managedQueue: [QueueEntry] = [] { didSet { if oldValue != managedQueue { onQueueChanged?() } } }
+    private(set) var managedQueue: [QueueEntry] = [] {
+        didSet {
+            guard oldValue != managedQueue else { return }
+            managedQueueSetAt = Date()
+            onQueueChanged?()
+        }
+    }
+    private var managedQueueSetAt = Date.distantPast
+
+    /// 사용자가 Music 앱 등에서 직접 다른 곡을 재생하면, 앱이 기록해 둔 큐는 낡은 정보다 — 비운다.
+    /// 지금 곡이 기록된 큐에 없으면 '앱이 만든 재생이 아니다'. (큐를 막 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 4초 유예)
+    func invalidateQueueIfForeign(itemID: String?, storeID: String?) {
+        guard !managedQueue.isEmpty, Date().timeIntervalSince(managedQueueSetAt) > 4 else { return }
+        let storeKey = storeID.map { Self.storePrefix + $0 }
+        if managedQueue.contains(where: { $0.id == itemID || $0.id == storeKey }) { return }
+        managedQueue = []
+    }
     var onQueueChanged: (() -> Void)?
     /// 카탈로그 앨범 ID → 수록곡 store ID (재생용 캐시)
     private var catalogAlbumTracks: [String: [String]] = [:]

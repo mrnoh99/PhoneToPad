@@ -357,6 +357,8 @@ final class AppModel: ObservableObject {
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
             let enriched = self.enrichNowPlaying(np)
+            // 앱이 만들지 않은 재생(다른 곡을 직접 재생)이면 낡은 대기열 기록을 비운다
+            self.library.invalidateQueueIfForeign(itemID: enriched.itemID, storeID: enriched.storeID)
             self.sendNowPlayingToRemote(enriched)
             DispatchQueue.main.async {
                 self.nowPlaying = enriched
