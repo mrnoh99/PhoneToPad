@@ -48,11 +48,12 @@ extension AppModel {
         sendFavorite(storeID: storeID, loved: wanted, title: title)
     }
 
-    /// 곡 메뉴의 "즐겨찾기에 추가"
-    func addFavorite(storeID: String, title: String?) {
+    /// 곡 메뉴의 "즐겨찾기에 추가" / "즐겨찾기 해제"
+    func setFavorite(storeID: String, loved: Bool, title: String?) {
         guard requireConnection() else { return }
-        favorites[storeID] = true
-        sendFavorite(storeID: storeID, loved: true, title: title)
+        favorites[storeID] = loved
+        Haptics.light()
+        sendFavorite(storeID: storeID, loved: loved, title: title)
     }
 
     private func sendFavorite(storeID: String, loved: Bool, title: String?) {

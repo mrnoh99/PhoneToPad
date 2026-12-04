@@ -170,8 +170,17 @@ struct TrackActions: View {
         Divider()
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
         if let sid = item.favoriteStoreID {
-            Button { app.addFavorite(storeID: sid, title: item.title) } label: {
-                Label("즐겨찾기에 추가", systemImage: "star")
+            // 곡마다 상태를 미리 알지 못하므로(현재 곡만 알고 있음), 모를 때는 추가·해제를 둘 다 보여 준다.
+            let known = app.favorites[sid]
+            if known != true {
+                Button { app.setFavorite(storeID: sid, loved: true, title: item.title) } label: {
+                    Label("즐겨찾기에 추가", systemImage: "star")
+                }
+            }
+            if known != false {
+                Button { app.setFavorite(storeID: sid, loved: false, title: item.title) } label: {
+                    Label("즐겨찾기 해제", systemImage: "star.slash")
+                }
             }
         }
 
