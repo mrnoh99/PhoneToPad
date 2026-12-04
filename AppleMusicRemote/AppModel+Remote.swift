@@ -13,6 +13,21 @@ extension AppModel {
         return false
     }
 
+    /// Now Playing 화면에서 지금 곡의 앨범으로 이동한다(Now Playing 은 닫고 보관함 탭으로).
+    /// 라이브러리 곡은 그 앨범 상세로, ID 가 없는 스트리밍 곡은 '현재 앨범'(카탈로그 목차) 화면으로 간다.
+    func openCurrentAlbum() {
+        guard let np = nowPlaying else { return }
+        if let albumID = np.albumID {
+            pendingAlbumNav = LibraryCollectionRef(category: .albums, id: albumID,
+                                                   title: np.album.isEmpty ? "앨범" : np.album,
+                                                   subtitle: np.albumArtist ?? np.artist)
+        } else {
+            pendingCurrentAlbumNav = true
+        }
+        showNowPlaying = false
+        remoteTab = .library
+    }
+
     /// 곡 목록의 '현재 곡' 표시에 쓰는 값
     var currentTrackKey: CurrentTrackKey {
         CurrentTrackKey(itemID: nowPlaying?.itemID, storeID: nowPlaying?.storeID, title: nowPlaying?.title)

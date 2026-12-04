@@ -179,6 +179,7 @@ struct RemoteControlView: View {
                 Divider()
                 Button { showDetail = true } label: { Label("상세 정보", systemImage: "info.circle") }
                 Button { showLyrics = true } label: { Label("가사", systemImage: "quote.bubble") }
+                Button { app.openCurrentAlbum() } label: { Label("앨범으로 이동", systemImage: "square.stack") }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .bold))
@@ -247,6 +248,20 @@ struct RemoteControlView: View {
 
     // MARK: - 하단: 가사 / 출력(아이패드) / 대기열
 
+    /// 지금 곡의 앨범으로 이동 (보관함의 앨범 화면)
+    private var albumButton: some View {
+        Button { app.openCurrentAlbum() } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "square.stack").font(.system(size: 20))
+                Text("앨범").font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(hasTrack ? 0.85 : 0.35))
+        .disabled(!hasTrack)
+        .accessibilityLabel("앨범으로 이동")
+    }
+
     private var bottomRow: some View {
         HStack {
             Spacer()
@@ -256,6 +271,8 @@ struct RemoteControlView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.85))
 
+            Spacer()
+            albumButton
             Spacer()
             outputButton
             Spacer()

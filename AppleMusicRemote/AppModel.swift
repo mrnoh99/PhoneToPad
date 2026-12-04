@@ -128,6 +128,8 @@ final class AppModel: ObservableObject {
     @Published var appQueue: [QueueEntry] = []
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
     @Published var pendingAlbumNav: LibraryCollectionRef?
+    /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
+    @Published var pendingCurrentAlbumNav = false
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
     @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
         guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }

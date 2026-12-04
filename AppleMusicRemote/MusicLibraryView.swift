@@ -197,12 +197,11 @@ struct MusicLibraryView: View {
             }
         }
         .onChange(of: category) { _, _ in searchText = "" }
-        // 곡 메뉴 "앨범으로 이동" → 해당 앨범 상세로 이동
-        .onChange(of: app.pendingAlbumNav) { _, ref in
-            guard let ref else { return }
-            path.append(ref)
-            app.pendingAlbumNav = nil
-        }
+        // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
+        // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
+        .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
+        .onChange(of: app.pendingCurrentAlbumNav) { _, _ in consumePendingNav() }
+        .onAppear { consumePendingNav() }
         // '현재 재생 중인 플레이리스트' 응답이 오면 그 플레이리스트 화면으로 이동
         .onChange(of: app.libraryLists[currentPlaylistRequest]) { _, list in
             guard waitingCurrentPlaylist, let list else { return }
@@ -228,6 +227,16 @@ struct MusicLibraryView: View {
             Button("확인", role: .cancel) {}
         } message: {
             Text(currentPlaylistError ?? "")
+        }
+    }
+
+    private func consumePendingNav() {
+        if let ref = app.pendingAlbumNav {
+            path.append(ref)
+            app.pendingAlbumNav = nil
+        } else if app.pendingCurrentAlbumNav {
+            path.append(CurrentAlbumRef())
+            app.pendingCurrentAlbumNav = false
         }
     }
 
