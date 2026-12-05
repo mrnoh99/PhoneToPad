@@ -946,7 +946,9 @@ final class AppModel: ObservableObject {
         let port = session.currentRoute.outputs.first
         return AudioOutputInfo(portName: port?.portName,
                                portType: port?.portType.rawValue,
-                               sampleRate: session.sampleRate > 0 ? session.sampleRate : nil,
+                               // 샘플레이트는 읽지 않는다: 이 앱의 오디오 세션은 비활성이라 FWPlayer 등이 마지막에 쓴 값(예: 96)이
+                               // 그대로 남아, 실제 DAC 입력(44.1)과 달라진다. 틀린 숫자보다 비워 두는 편이 낫다 — 실제 값은 SACD 화면.
+                               sampleRate: nil,
                                channels: port?.channels?.count)
     }
 

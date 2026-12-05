@@ -195,3 +195,8 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 # 변경 → 빌드 번호 올리기(project.yml 1곳 + project.pbxproj 2곳) → 커밋 → 푸시 → CI 확인
 ```
 사용자에게 보고할 때는 (1) 무엇을 바꿨는지, (2) 원인이 코드에서 확인된 것인지 추정인지, (3) CI 결과, (4) 기기에서 확인할 순서를 적고, 확인 전인 것은 "아직 확인되지 않았습니다"라고 분명히 말합니다.
+
+## 11. 샘플레이트 표시 정정 (build 103)
+- 증상: FWPlayer 로 96kHz 재생 뒤 Apple Music(44.1)을 틀어도 Now Playing 이 96 으로 남음(SACD 화면은 44).
+- 원인(추정): 아이패드 PhoneToPad 의 `AVAudioSession.sampleRate` 는 비활성 세션 값이라 마지막 값이 남음. Music 앱의 실제 출력 레이트는 읽을 수 없음.
+- 조치: Apple Music 경로는 샘플레이트를 보내지 않음(`currentOutput()` sampleRate=nil). 파일 재생은 FWPlayer 가 준 형식 문자열 유지. 실제 값은 SACD 화면이 기준.
