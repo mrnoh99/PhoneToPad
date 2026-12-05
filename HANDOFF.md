@@ -205,3 +205,4 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 - iPad 에서 PhoneToPad 와 FWPlayer 를 화면 분할로 둘 다 foreground 에 두는 구성이 가장 안정적(사용자 확인). 기본 운용 방식으로 문서화.
 - 단, 두 엔진이 같은 DAC 를 동시에 재생하지 않도록 한쪽만 활성(엔진 전환 로직 유지).
 - background 유지 옵션(실험 스위치)은 필요성이 낮아져 보류.
+- build 103 기기 확인: Apple Music 재생 중 샘플레이트 숫자를 숨기는 동작이 정상(FWPlayer 96 뒤에도 96 이 남지 않음).
