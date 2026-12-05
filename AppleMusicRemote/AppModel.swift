@@ -613,6 +613,18 @@ final class AppModel: ObservableObject {
         playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries))
     }
 
+    /// 곡 행을 탭해 재생: 이미 재생 중인 대기열이 있고 지금 곡 뒤에 이어질 곡이 있으면, 그 곡을 대기열 맨 앞에 넣고
+    /// 기존 대기열은 그 뒤에 그대로 이어 붙인다(대기열 전체가 지워지지 않는다).
+    /// 이어질 곡이 없으면(대기열이 비었거나 지금 곡이 마지막) 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
+    func playNow(_ item: LibraryItem, fromHere: () -> Void) {
+        let upcoming = QueueLogic.upcoming(appQueue, cur: queueCurrent).dropFirst()
+        if upcoming.isEmpty {
+            fromHere()
+            return
+        }
+        playLibrary(PlayLibraryRequest(category: .songLibrary, queue: [queueEntry(item)], keepQueue: true))
+    }
+
     /// 목록 곡 → 대기열 항목
     func queueEntry(_ item: LibraryItem) -> QueueEntry {
         QueueEntry(id: item.id, title: item.title, artist: item.artistName, storeID: item.storeID)

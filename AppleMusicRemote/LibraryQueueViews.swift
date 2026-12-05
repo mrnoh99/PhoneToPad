@@ -14,6 +14,8 @@ struct QueueView: View {
     /// 이동 손잡이를 끄는 중인 곡과 세로 이동량, 행 높이(측정값)
     /// 길게 누른 메뉴에서 '플레이리스트에 추가'로 고른 곡
     @State private var pickerSong: LibraryItem?
+    /// 전체 삭제 확인
+    @State private var confirmClear = false
     @State private var dragID: String?
     @State private var dragY: CGFloat = 0
     @State private var rowHeight: CGFloat = 56
@@ -217,6 +219,20 @@ struct QueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
+                if managedRows.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("전체 삭제", role: .destructive) { confirmClear = true }
+                    }
+                }
+            }
+            .confirmationDialog("재생 중인 곡을 뺀 \(max(managedRows.count - 1, 0))곡을 대기열에서 모두 지울까요?",
+                                isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("전체 삭제", role: .destructive) {
+                    guard let current = managedRows.first else { return }
+                    app.editQueue([current.id])   // 지금 곡만 남긴다
+                    app.showToast("대기열을 비웠습니다. 지금 곡이 끝나면 재생이 멈춥니다")
+                }
+                Button("취소", role: .cancel) {}
             }
             .onAppear { app.sendCommand(.requestQueue) }
             .sheet(item: $pickerSong) { song in
@@ -297,7 +313,7 @@ struct TrackActions: View {
         // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서 (Apple Music 메뉴와 같은 모양)
         Button {
             Haptics.light()
-            app.playEntries([app.queueEntry(item)])
+            app.playNow(item, fromHere: { app.playEntries([app.queueEntry(item)]) })
         } label: { Label("지금 재생", systemImage: "play.fill") }
         if let onPlayFromHere {
             Button {

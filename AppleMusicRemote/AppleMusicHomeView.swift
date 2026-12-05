@@ -526,7 +526,7 @@ private struct CatalogSongRow: View {
     var body: some View {
         HStack(spacing: 0) {
             FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))
-            Button { Haptics.light(); onPlay() } label: {
+            Button { Haptics.light(); app.playNow(item, fromHere: onPlay) } label: {
                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                            leading: webArtworkURL.map { .remote($0) }
                                ?? .catalog(storeID: item.favoriteStoreID ?? "", store: app.catalogArt))

@@ -896,7 +896,7 @@ struct TrackList: View {
                         let current = item.id == cid
                         HStack(spacing: 0) {
                             FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))   // 맨 앞: 즐겨찾기 켜짐/꺼짐 (눌러서 토글)
-                            Button { Haptics.light(); onSelect(item) } label: {
+                            Button { Haptics.light(); app.playNow(item, fromHere: { onSelect(item) }) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
                                            highlight: current ? accent : nil, playing: current)
@@ -1202,7 +1202,11 @@ private struct FullAlbumInlineList: View {
                         } else {
                             Color.clear.frame(width: 20, height: 44)
                         }
-                        Button { Haptics.light(); if playable { onPlay(tr) } } label: {
+                        Button {
+                            Haptics.light()
+                            guard playable else { return }
+                            if let item { app.playNow(item, fromHere: { onPlay(tr) }) } else { onPlay(tr) }
+                        } label: {
                             HStack(spacing: 12) {
                                 // 앨범아트: 같은 앨범의 곡은 아트가 같으므로 첫 곡 ID 로 한 번만 조회해 모두 쓴다
                                 CatalogThumb(storeID: tracks.first(where: { $0.storeID != nil })?.storeID ?? "", store: app.catalogArt)

@@ -846,9 +846,19 @@ final class MusicLibraryProvider {
         if let entries = request.queue, !entries.isEmpty {
             if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
             lastPlayedPlaylistID = nil
-            let descriptors = makeDescriptors(entries)
+            var finalEntries = entries
+            if request.keepQueue == true, let cur = player.nowPlayingItem {
+                // 지금 곡 뒤에 이어질 기존 대기열을 새 곡들 뒤에 그대로 붙인다(지금 곡은 새 곡으로 대체된다)
+                let store = cur.playbackStoreID
+                let current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                                 storeID: (store.isEmpty || store == "0") ? nil : store)
+                if let idx = QueueLogic.index(of: current, in: managedQueue), idx + 1 < managedQueue.count {
+                    finalEntries += managedQueue[(idx + 1)...]
+                }
+            }
+            let descriptors = makeDescriptors(finalEntries)
             guard let first = descriptors.first else { return false }
-            managedQueue = entries
+            managedQueue = finalEntries
             player.setQueue(with: first)
             startPlayback(isCorrect: { true }, fix: {}, afterPrepare: { [weak self] in
                 for d in descriptors.dropFirst() { self?.player.append(d) }
@@ -1028,7 +1038,13 @@ final class MusicLibraryProvider {
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
         if cur.matches(anchor) { return }   // 아직 같은 곡
         dirtyAnchorID = nil
-        guard let ai = managedQueue.firstIndex(where: { $0.id == anchor }), ai + 1 < managedQueue.count else { return }
+        guard let ai = managedQueue.firstIndex(where: { $0.id == anchor }) else { return }
+        if ai + 1 >= managedQueue.count {
+            // 지금 곡 뒤에 남은 곡이 없다(전체 삭제 등): 시스템 큐에는 옛 다음 곡이 남아 있어 그대로 두면 재생되므로 멈춘다
+            AppLog.shared.add("대기열", "곡 전환 — 이어질 곡이 없어 재생을 멈춤")
+            player.stop()
+            return
+        }
         let entries = Array(managedQueue[(ai + 1)...])
         let descriptors = makeDescriptors(entries)
         guard let first = descriptors.first else { return }
