@@ -52,4 +52,34 @@ final class FavoriteLogicTests: XCTestCase {
         XCTAssertEqual(item?["type"] as? String, "songs")
         XCTAssertEqual((item?["attributes"] as? [String: Any])?["rating"] as? Int, 1)
     }
+
+    func testIsFavoriteUsesOverrideFirstThenServerSet() {
+        let server: Set<String> = ["1", "2"]
+        XCTAssertTrue(FavoriteLogic.isFavorite(storeID: "1", serverSet: server, overrides: [:]))
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: "3", serverSet: server, overrides: [:]))
+        // 방금 추가했지만 서버 목록이 아직 동기화되지 않음 → 덮어쓰기가 우선
+        XCTAssertTrue(FavoriteLogic.isFavorite(storeID: "3", serverSet: server, overrides: ["3": true]))
+        // 방금 해제했지만 서버 목록에는 아직 남아 있음
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: "1", serverSet: server, overrides: ["1": false]))
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: nil, serverSet: server, overrides: [:]))
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: "", serverSet: server, overrides: [:]))
+    }
+
+    func testPrunedOverrides() {
+        let now = Date()
+        let times = ["a": now, "b": now.addingTimeInterval(-700), "c": now, "d": now]
+        // a: 서버도 추가됨(동기화) → 지운다. b: 아직 다르지만 700초 지남 → 지운다.
+        // c: 아직 다르고 최근 → 유지. d: 서버에서도 해제 상태 → 지운다.
+        let kept = FavoriteLogic.prunedOverrides(["a": true, "b": true, "c": true, "d": false],
+                                                 times: times, serverSet: ["a"], now: now)
+        XCTAssertEqual(kept, ["c": true])
+    }
+
+    func testFavoriteSetPacketRoundTrip() throws {
+        let packet = Packet(favoriteSet: FavoriteSetMessage(storeIDs: ["1", "2"], playlistName: "좋아하는 음악"))
+        XCTAssertEqual(packet.kind, "favoriteSet")
+        let back = try JSONDecoder().decode(Packet.self, from: JSONEncoder().encode(packet))
+        XCTAssertEqual(back.favoriteSet?.storeIDs, ["1", "2"])
+        XCTAssertEqual(RemoteCommand.requestFavoriteSet.rawValue, "requestFavoriteSet")
+    }
 }

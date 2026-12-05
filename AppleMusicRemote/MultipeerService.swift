@@ -44,6 +44,7 @@ final class MultipeerService: NSObject, ObservableObject {
     var onArtwork: ((ArtworkMessage) -> Void)?
     var onLog: (([String]) -> Void)?
     var onFavorite: ((FavoriteState) -> Void)?
+    var onFavoriteSet: ((FavoriteSetMessage) -> Void)?
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
@@ -213,6 +214,7 @@ final class MultipeerService: NSObject, ObservableObject {
             if let a = packet.artwork { self.onArtwork?(a) }
             if let l = packet.log { self.onLog?(l) }
             if let f = packet.favorite { self.onFavorite?(f) }
+            if let f = packet.favoriteSet { self.onFavoriteSet?(f) }
         }
     }
 

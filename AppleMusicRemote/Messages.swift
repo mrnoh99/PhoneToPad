@@ -25,6 +25,7 @@ enum RemoteCommand: String, Codable {
     case requestLog         // 상대 기기의 최근 진단 로그 요청 (진단 화면)
     case setFavorite        // 함께 오는 `favorite` 곡을 즐겨찾기에 추가/해제 (플레이어의 Apple Music 계정)
     case requestFavorite    // 함께 오는 `favorite` 곡의 즐겨찾기 여부 요청
+    case requestFavoriteSet // '좋아하는 음악' 목록의 곡 ID 전체 요청 (곡마다 별표를 표시하기 위해)
 }
 
 struct CommandMessage: Codable {
@@ -47,6 +48,12 @@ struct FavoriteRequest: Codable, Equatable {
     var storeID: String          // Apple Music 카탈로그 곡 ID
     var loved: Bool? = nil       // setFavorite: true 추가 / false 해제. requestFavorite 에서는 nil
     var title: String? = nil     // 확인 토스트 표시용
+}
+
+/// 플레이어 → 리모컨: '좋아하는 음악'(Favorite Songs) 목록에 있는 곡들의 카탈로그 ID 전체
+struct FavoriteSetMessage: Codable, Equatable {
+    var storeIDs: [String]
+    var playlistName: String?    // 찾은 플레이리스트 이름(없으면 nil — 목록을 못 찾음)
 }
 
 /// 플레이어 → 리모컨: 곡의 즐겨찾기 상태 (loved == nil 이면 조회 실패)
@@ -349,6 +356,7 @@ struct Packet: Codable {
     var log: [String]? = nil
     /// 즐겨찾기 상태 응답
     var favorite: FavoriteState? = nil
+    var favoriteSet: FavoriteSetMessage? = nil
 }
 
 extension Packet {
@@ -363,6 +371,7 @@ extension Packet {
         if artwork != nil { return "artwork" }
         if log != nil { return "log" }
         if favorite != nil { return "favorite" }
+        if favoriteSet != nil { return "favoriteSet" }
         if queue != nil { return "queue" }
         if ping != nil { return "ping" }
         if pong != nil { return "pong" }

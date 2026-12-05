@@ -118,7 +118,16 @@ final class AppModel: ObservableObject {
     var optimisticPlaying = false
     var lastNowPlayingAt = Date.distantPast
     /// 리모컨: 곡별 즐겨찾기(별표) 상태 (카탈로그 곡 ID → 즐겨찾기 여부). 플레이어가 알려 준 값.
-    @Published var favorites: [String: Bool] = [:]
+    /// 이 앱이 방금 바꾼 즐겨찾기 값(서버 목록이 동기화되기 전까지 우선한다)
+    @Published var favorites: [String: Bool] = [:] { didSet { favoritesRevision &+= 1 } }
+    /// '좋아하는 음악' 목록에 있는 곡들의 카탈로그 ID (플레이어가 알려 준 값)
+    @Published var favoriteSet: Set<String> = [] { didSet { favoritesRevision &+= 1 } }
+    /// 별표 표시가 바뀔 때마다 올라가는 번호 — 곡 목록이 이 값이 바뀔 때만 다시 그려지게 한다
+    @Published var favoritesRevision = 0
+    /// '좋아하는 음악' 목록을 한 번이라도 받았는지(받기 전에는 별표 상태를 모른다)
+    var favoriteSetLoaded = false
+    var favoriteOverrideTimes: [String: Date] = [:]
+    var lastFavoriteSetRequest = Date.distantPast
     /// 리모컨: 상대(플레이어)에게서 받은 최근 진단 로그
     @Published var peerLog: [String] = []
     /// 목록 요청 시각 (응답까지 걸린 시간을 진단 로그에 남기기 위함)
@@ -268,6 +277,7 @@ final class AppModel: ObservableObject {
                 guard let self, self.multipeer.isConnected else { return }
                 self.sendCommand(.syncNowPlaying)
                 self.thumbs.resendMissing()   // 끊긴 동안 못 받은 썸네일 재요청
+                self.requestFavoriteSet(force: true)   // 곡 목록의 별표 표시용
             }
         case .unset:
             break
@@ -312,8 +322,15 @@ final class AppModel: ObservableObject {
         multipeer.onQueue = { [weak self] q in self?.appQueue = q.entries }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
+        multipeer.onFavoriteSet = { [weak self] msg in
+            DispatchQueue.main.async { self?.applyFavoriteSet(Set(msg.storeIDs), name: msg.playlistName) }
+        }
         multipeer.onFavorite = { [weak self] state in
-            DispatchQueue.main.async { if let loved = state.loved { self?.favorites[state.storeID] = loved } }
+            DispatchQueue.main.async {
+                guard let self, let loved = state.loved else { return }
+                self.favorites[state.storeID] = loved
+                self.favoriteOverrideTimes[state.storeID] = Date()
+            }
         }
         multipeer.onArtwork = { [weak self] a in
             DispatchQueue.main.async {
@@ -654,6 +671,14 @@ final class AppModel: ObservableObject {
             sendQueue()
         case .requestLog:
             multipeer.send(Packet(log: Array(AppLog.shared.lines.suffix(80))))
+        case .requestFavoriteSet:
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                let r = self.library.favoriteSongIDs()
+                DispatchQueue.main.async {
+                    self.multipeer.send(Packet(favoriteSet: FavoriteSetMessage(storeIDs: r.ids, playlistName: r.name)))
+                }
+            }
         case .requestFavorite:
             if let f = cmd.favorite { performRequestFavorite(storeID: f.storeID, notifyRemote: true) }
         case .setFavorite:

@@ -171,7 +171,10 @@ struct MusicLibraryView: View {
         // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
         .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
         .onChange(of: app.pendingCurrentAlbumNav) { _, _ in consumePendingNav() }
-        .onAppear { consumePendingNav() }
+        .onAppear {
+            consumePendingNav()
+            app.requestFavoriteSet()   // 곡 행의 별표 표시용 '좋아하는 음악' 목록
+        }
     }
 
     private func consumePendingNav() {
@@ -534,7 +537,7 @@ struct LibraryCollectionView: View {
             }
             LibraryLoadState(app: app, net: net, request: request) { list in
                 let displayed = app.ordered(list.items, key: orderKey)
-                TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
+                TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey, favoritesRevision: app.favoritesRevision,
                           items: displayed, searchText: searchText, showNumbers: false,
                           totalCount: list.totalCount,
                           onRefresh: { await app.refreshLibrary(request) },
@@ -701,7 +704,7 @@ private struct CurrentAlbumView: View {
                                             onPlay: playFullAlbumTrack)
                     } else {
                         LibraryLoadState(app: app, net: net, request: request) { list in
-                            TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
+                            TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey, favoritesRevision: app.favoritesRevision,
                                       items: list.items, searchText: searchText, showNumbers: true,
                                       totalCount: list.totalCount,
                                       onRefresh: { await app.refreshLibrary(request) }) { item in
@@ -823,6 +826,8 @@ struct TrackList: View {
     let app: AppModel
     let accent: Color
     let currentTrack: CurrentTrackKey
+    /// 별표(즐겨찾기) 표시가 바뀔 때만 목록이 다시 그려지게 하는 번호 — app 을 관찰하지 않으므로 입력으로 받는다
+    let favoritesRevision: Int
     let items: [LibraryItem]
     let searchText: String
     let showNumbers: Bool
@@ -880,7 +885,8 @@ struct TrackList: View {
                             Button { Haptics.light(); onSelect(item) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
-                                           highlight: current ? accent : nil)
+                                           highlight: current ? accent : nil,
+                                           favorite: app.isFavorite(item.favoriteStoreID))
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item)
@@ -955,7 +961,7 @@ extension TrackList: Equatable {
     static func == (l: TrackList, r: TrackList) -> Bool {
         l.items == r.items && l.searchText == r.searchText && l.showNumbers == r.showNumbers
             && l.totalCount == r.totalCount && l.showIndex == r.showIndex
-            && l.currentTrack == r.currentTrack && l.accent == r.accent
+            && l.currentTrack == r.currentTrack && l.accent == r.accent && l.favoritesRevision == r.favoritesRevision
             && (l.onMove == nil) == (r.onMove == nil)
     }
 }
@@ -1180,6 +1186,10 @@ private struct FullAlbumInlineList: View {
                                     .foregroundStyle(cur ? accent : .white)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
+                                if app.isFavorite(tr.storeID) {
+                                    Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
+                                        .accessibilityLabel("즐겨찾기")
+                                }
                                 if let flags = inLibrary, idx < flags.count, !flags[idx] {
                                     Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
                                         .accessibilityLabel("보관함에 없는 곡")

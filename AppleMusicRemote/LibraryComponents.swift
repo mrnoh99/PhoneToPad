@@ -139,6 +139,8 @@ struct LibraryRow: View {
     var duration: Double? = nil
     var leading: Leading
     var highlight: Color? = nil
+    /// 즐겨찾기(좋아하는 음악)한 곡이면 노란 별을 표시한다
+    var favorite: Bool = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -153,6 +155,12 @@ struct LibraryRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if favorite {
+                Image(systemName: "star.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.yellow)
+                    .accessibilityLabel("즐겨찾기")
+            }
             if let d = duration {
                 Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60))
                     .font(.caption.monospacedDigit())

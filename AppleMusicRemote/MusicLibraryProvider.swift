@@ -459,6 +459,33 @@ final class MusicLibraryProvider {
         return sortItems(query.items ?? [], by: sort)
     }
 
+    /// '좋아하는 음악'(Favorite Songs) 플레이리스트에 든 곡들의 카탈로그 ID. 이 목록이 곧 즐겨찾기한 곡이다.
+    /// 이름으로 찾는다(한국어/영어 이름). 못 찾으면 (빈 목록, nil). 보관함이 그대로면 저장해 둔 결과를 쓴다.
+    private var favoriteCache: (stamp: Date, ids: [String], name: String?)?
+    private let favoriteCacheLock = NSLock()
+
+    func favoriteSongIDs() -> (ids: [String], name: String?) {
+        let stamp = MPMediaLibrary.default().lastModifiedDate
+        favoriteCacheLock.lock()
+        if let hit = favoriteCache, hit.stamp == stamp { favoriteCacheLock.unlock(); return (hit.ids, hit.name) }
+        favoriteCacheLock.unlock()
+
+        let names: Set<String> = ["좋아하는 음악", "즐겨찾는 노래", "즐겨찾기", "Favorite Songs", "Favourite Songs", "Favorites"]
+        guard let playlist = allPlaylists().first(where: { names.contains($0.name ?? "") }) else {
+            AppLog.shared.add("즐겨찾기", "'좋아하는 음악' 플레이리스트를 찾지 못했습니다")
+            return ([], nil)
+        }
+        let ids = playlist.items.compactMap { item -> String? in
+            let s = item.playbackStoreID
+            return (s.isEmpty || s == "0") ? nil : s
+        }
+        AppLog.shared.add("즐겨찾기", "'\(playlist.name ?? "")' \(ids.count)곡")
+        favoriteCacheLock.lock()
+        favoriteCache = (stamp, ids, playlist.name)
+        favoriteCacheLock.unlock()
+        return (ids, playlist.name)
+    }
+
     /// 곡 정렬: 제목순 / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순 / 역순.
     /// MPMediaItem 속성 접근이 느려서 정렬 키를 한 번만 읽어 둔 뒤 정렬한다.
     private func sortItems(_ items: [MPMediaItem], by sort: LibrarySort) -> [MPMediaItem] {

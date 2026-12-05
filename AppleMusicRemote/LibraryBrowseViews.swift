@@ -99,7 +99,7 @@ struct SongLibraryList: View {
 
     var body: some View {
         LibraryLoadState(app: app, net: net, request: request) { list in
-            TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey,
+            TrackList(app: app, accent: app.accent, currentTrack: app.currentTrackKey, favoritesRevision: app.favoritesRevision,
                       items: list.items, searchText: searchText, showNumbers: false,
                       totalCount: list.totalCount, showIndex: sort == .title,   // 가나다 색인은 제목순일 때만
                       onRefresh: { await app.refreshLibrary(request) }) { item in

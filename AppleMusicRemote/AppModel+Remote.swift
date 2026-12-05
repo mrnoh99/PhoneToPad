@@ -30,20 +30,51 @@ extension AppModel {
 
     // MARK: - 즐겨찾기(별표)
 
-    /// 곡의 즐겨찾기 상태를 플레이어에게 물어본다(이미 알고 있으면 force 일 때만).
-    func requestFavorite(storeID: String, force: Bool = false) {
-        guard force || favorites[storeID] == nil else { return }
-        if role == .player { performRequestFavorite(storeID: storeID, notifyRemote: false); return }   // 아이패드는 직접 조회
-        guard multipeer.isConnected else { return }
-        multipeer.send(Packet(command: CommandMessage(command: .requestFavorite,
-                                                      favorite: FavoriteRequest(storeID: storeID))))
+    /// 곡이 즐겨찾기(좋아하는 음악)인지. 이 앱이 방금 바꾼 값이 있으면 그것을, 없으면 플레이어가 알려 준 목록을 따른다.
+    func isFavorite(_ storeID: String?) -> Bool {
+        FavoriteLogic.isFavorite(storeID: storeID, serverSet: favoriteSet, overrides: favorites)
     }
 
-    /// 별표 토글: 화면은 먼저 바꾸고, 플레이어가 돌려주는 실제 상태로 확정(실패하면 원래대로).
+    /// 별표 상태를 아직 알 수 없는가('좋아하는 음악' 목록을 받기 전이고 덮어쓴 값도 없음)
+    func favoriteStateUnknown(_ storeID: String) -> Bool {
+        !favoriteSetLoaded && favorites[storeID] == nil
+    }
+
+    /// '좋아하는 음악' 목록(즐겨찾기한 곡 ID 전체)을 플레이어에게서 받아 온다. 곡 목록의 별표 표시 근거.
+    /// 너무 자주 묻지 않도록 30초 안에 다시 부르면 무시한다(force 는 예외).
+    func requestFavoriteSet(force: Bool = false) {
+        guard force || Date().timeIntervalSince(lastFavoriteSetRequest) > 30 else { return }
+        lastFavoriteSetRequest = Date()
+        if role == .player {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                let r = self.library.favoriteSongIDs()
+                DispatchQueue.main.async { self.applyFavoriteSet(Set(r.ids), name: r.name) }
+            }
+        } else if multipeer.isConnected {
+            multipeer.send(Packet(command: CommandMessage(command: .requestFavoriteSet)))
+        }
+    }
+
+    /// 받은 목록을 반영하고, 이미 동기화됐거나 오래된 덮어쓰기는 정리한다.
+    func applyFavoriteSet(_ set: Set<String>, name: String?) {
+        favoriteSetLoaded = name != nil
+        favoriteSet = set
+        favorites = FavoriteLogic.prunedOverrides(favorites, times: favoriteOverrideTimes, serverSet: set, now: Date())
+        AppLog.shared.add("즐겨찾기", name.map { "'\($0)' \(set.count)곡 받음" } ?? "'좋아하는 음악' 목록을 찾지 못함")
+    }
+
+    /// 호출하던 곳과의 호환: 곡 하나의 상태 대신 목록 전체를 받아 온다.
+    func requestFavorite(storeID: String, force: Bool = false) {
+        requestFavoriteSet(force: force)
+    }
+
+    /// 별표 토글: 화면은 먼저 바꾸고, 플레이어가 돌려주는 확인과 '좋아하는 음악' 목록으로 확정한다.
     func toggleFavorite(storeID: String, title: String?) {
         guard requireConnection() else { return }
-        let wanted = !(favorites[storeID] ?? false)
+        let wanted = !isFavorite(storeID)
         favorites[storeID] = wanted
+        favoriteOverrideTimes[storeID] = Date()
         Haptics.light()
         sendFavorite(storeID: storeID, loved: wanted, title: title)
     }
@@ -52,6 +83,7 @@ extension AppModel {
     func setFavorite(storeID: String, loved: Bool, title: String?) {
         guard requireConnection() else { return }
         favorites[storeID] = loved
+        favoriteOverrideTimes[storeID] = Date()
         Haptics.light()
         sendFavorite(storeID: storeID, loved: loved, title: title)
     }
@@ -96,7 +128,15 @@ extension AppModel {
             let name = (wanted ? "즐겨찾기에 추가: " : "즐겨찾기에서 해제: ") + (f.title ?? "")
             await MainActor.run {
                 guard let self else { return }
-                if let state { self.favorites[f.storeID] = state }
+                if let state {
+                    self.favorites[f.storeID] = state
+                    self.favoriteOverrideTimes[f.storeID] = Date()
+                }
+                if !notifyRemote {   // 아이패드 자신의 화면: 목록이 동기화되면 확정되도록 다시 확인
+                    for delay in [4.0, 20.0] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.requestFavoriteSet(force: true) }
+                    }
+                }
                 if notifyRemote {
                     self.multipeer.send(Packet(ack: AckMessage(command: .setFavorite, ok: failure == nil,
                                                                message: failure, title: name)))
@@ -218,6 +258,10 @@ extension AppModel {
         case .setFavorite:
             showToast("⭐ " + name)
             Haptics.success()
+            // '좋아하는 음악' 목록이 동기화되는 데 시간이 걸릴 수 있어 몇 초 간격으로 다시 확인한다
+            for delay in [4.0, 20.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.requestFavoriteSet(force: true) }
+            }
         case .addToPlaylist:
             showToast("플레이리스트에 추가: \(name)")
             Haptics.success()

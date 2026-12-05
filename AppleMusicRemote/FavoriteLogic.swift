@@ -17,6 +17,23 @@ enum FavoriteLogic {
         return response.data?.first?.attributes?.value == 1
     }
 
+    /// 즐겨찾기 여부: 이 앱이 방금 바꾼 값(덮어쓰기)이 있으면 그것을, 없으면 '좋아하는 음악' 목록(서버 집합)을 따른다.
+    static func isFavorite(storeID: String?, serverSet: Set<String>, overrides: [String: Bool]) -> Bool {
+        guard let id = storeID, !id.isEmpty else { return false }
+        return overrides[id] ?? serverSet.contains(id)
+    }
+
+    /// 새로 받은 서버 집합이 덮어쓰기와 이미 같아졌거나(동기화됨) 너무 오래됐으면 덮어쓰기를 지운다.
+    /// 즐겨찾기를 바꾼 직후에는 '좋아하는 음악' 목록이 동기화되기 전이라 덮어쓰기가 필요하다.
+    static func prunedOverrides(_ overrides: [String: Bool], times: [String: Date],
+                                serverSet: Set<String>, now: Date, ttl: TimeInterval = 600) -> [String: Bool] {
+        overrides.filter { id, value in
+            if serverSet.contains(id) == value { return false }               // 서버도 같은 값 → 불필요
+            if let t = times[id], now.timeIntervalSince(t) > ttl { return false }   // 너무 오래됨 → 서버를 따른다
+            return true
+        }
+    }
+
     /// 평점을 좋아요(1)로 설정(PUT)할 때의 본문
     static let lovedBody = Data(#"{"attributes":{"value":1}}"#.utf8)
 
