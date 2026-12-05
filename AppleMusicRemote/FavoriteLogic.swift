@@ -18,9 +18,13 @@ enum FavoriteLogic {
     }
 
     /// 즐겨찾기 여부: 이 앱이 방금 바꾼 값(덮어쓰기)이 있으면 그것을, 없으면 '좋아하는 음악' 목록(서버 집합)을 따른다.
-    static func isFavorite(storeID: String?, serverSet: Set<String>, overrides: [String: Bool]) -> Bool {
-        guard let id = storeID, !id.isEmpty else { return false }
-        return overrides[id] ?? serverSet.contains(id)
+    /// 곡 ID(storeID)가 비어 있는 곡도 '좋아하는 음악' 목록에 있을 수 있어, 보관함 곡 번호(itemID)로도 대조한다.
+    static func isFavorite(storeID: String?, itemID: String? = nil, serverSet: Set<String>,
+                           serverItemSet: Set<String> = [], overrides: [String: Bool]) -> Bool {
+        if let id = storeID, !id.isEmpty, let override = overrides[id] { return override }
+        if let item = itemID, !item.isEmpty, serverItemSet.contains(item) { return true }
+        if let id = storeID, !id.isEmpty { return serverSet.contains(id) }
+        return false
     }
 
     /// 새로 받은 서버 집합이 덮어쓰기와 이미 같아졌거나(동기화됨) 너무 오래됐으면 덮어쓰기를 지운다.
@@ -34,8 +38,8 @@ enum FavoriteLogic {
         }
     }
 
-    /// 평점을 좋아요(1)로 설정(PUT)할 때의 본문
-    static let lovedBody = Data(#"{"attributes":{"value":1}}"#.utf8)
+    /// 평점을 좋아요(1 = 별)로 설정(PUT /v1/me/ratings/songs/{id})할 때의 본문. type 이 있어야 한다.
+    static let lovedBody = Data(#"{"type":"rating","attributes":{"value":1}}"#.utf8)
 
     /// 즐겨찾기 API(POST /v1/me/favorites?ids[songs]=ID)의 본문. 본문 없이 보내면 반영되지 않는다.
     static func favoriteBody(storeID: String) -> Data {

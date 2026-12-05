@@ -30,7 +30,13 @@ enum FavoriteService {
         return FavoriteLogic.isLoved(fromRatingsResponse: response.data)
     }
 
-    /// 즐겨찾기 추가/해제. 모든 시도가 실패했을 때만 오류를 던진다(오류에는 각 시도의 사유가 담긴다).
+    /// 즐겨찾기 추가/해제. Apple Music 의 별(즐겨찾기)은 곡 평점 1 이다(추가·해제 왕복이 확인된 공개 구현 기준):
+    ///   추가: PUT /v1/me/ratings/songs/{id}  {"type":"rating","attributes":{"value":1}}
+    ///   해제: DELETE /v1/me/ratings/songs/{id}
+    /// 추가는 평점 API 를 먼저 쓰고, 실패했을 때만 즐겨찾기 API(POST /v1/me/favorites)로 대신한다 — 즐겨찾기 API 로 넣은
+    /// 항목은 평점 삭제로 지워지지 않을 수 있어 평소에는 쓰지 않는다.
+    /// 해제는 평점 삭제와 즐겨찾기 삭제를 모두 시도한다(예전에 즐겨찾기 API 로 넣은 항목도 지우기 위해).
+    /// 모든 시도가 실패했을 때만 오류를 던진다(오류에는 각 시도의 사유가 담긴다).
     static func setLoved(storeID: String, loved: Bool) async throws {
         try await ensureAuthorized()
         var succeeded = false
@@ -47,20 +53,8 @@ enum FavoriteService {
             }
         }
 
-        // 1) 즐겨찾기 API (별표)
-        if let url = favoritesURL(storeID) {
-            var request = URLRequest(url: url)
-            if loved {
-                request.httpMethod = "POST"
-                request.httpBody = FavoriteLogic.favoriteBody(storeID: storeID)
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            } else {
-                request.httpMethod = "DELETE"
-            }
-            await attempt(loved ? "즐겨찾기 API 추가" : "즐겨찾기 API 해제", request)
-        }
-        // 2) 곡 평점(좋아요)
-        if let url = ratingURL(storeID) {
+        func ratingRequest() -> URLRequest? {
+            guard let url = ratingURL(storeID) else { return nil }
             var request = URLRequest(url: url)
             if loved {
                 request.httpMethod = "PUT"
@@ -69,7 +63,28 @@ enum FavoriteService {
             } else {
                 request.httpMethod = "DELETE"
             }
-            await attempt(loved ? "평점 API 추가" : "평점 API 해제", request)
+            return request
+        }
+
+        func favoritesRequest() -> URLRequest? {
+            guard let url = favoritesURL(storeID) else { return nil }
+            var request = URLRequest(url: url)
+            if loved {
+                request.httpMethod = "POST"
+                request.httpBody = FavoriteLogic.favoriteBody(storeID: storeID)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            } else {
+                request.httpMethod = "DELETE"
+            }
+            return request
+        }
+
+        if loved {
+            if let r = ratingRequest() { await attempt("평점 API 추가", r) }
+            if !succeeded, let r = favoritesRequest() { await attempt("즐겨찾기 API 추가", r) }
+        } else {
+            if let r = ratingRequest() { await attempt("평점 API 해제", r) }
+            if let r = favoritesRequest() { await attempt("즐겨찾기 API 해제", r) }
         }
 
         if !succeeded { throw Failure.all(errors.joined(separator: " / ")) }

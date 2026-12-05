@@ -882,11 +882,11 @@ struct TrackList: View {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
                         let current = item.id == cid
                         HStack(spacing: 0) {
+                            FavoriteStar(app: app, item: item)   // 맨 앞: 즐겨찾기 켜짐/꺼짐 (눌러서 토글)
                             Button { Haptics.light(); onSelect(item) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
-                                           highlight: current ? accent : nil,
-                                           favorite: app.isFavorite(item.favoriteStoreID), favoriteSlot: true)
+                                           highlight: current ? accent : nil)
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item)
@@ -1175,18 +1175,10 @@ private struct FullAlbumInlineList: View {
                         // 카탈로그 곡은 store ID 로 대기열 추가·플레이리스트 추가를 한다(보관함 곡 목록과 같은 동작)
                         let item = tr.storeID.map { LibraryItem(id: "store:" + $0, title: tr.title) }
                         HStack(spacing: 0) {
+                        // 맨 앞: 즐겨찾기 켜짐/꺼짐 (눌러서 토글). 곡 ID 가 없으면 자리만 둔다
+                        if let item { FavoriteStar(app: app, item: item) } else { Color.clear.frame(width: 20, height: 44) }
                         Button { Haptics.light(); if playable { onPlay(tr) } } label: {
                             HStack(spacing: 12) {
-                                // 별(즐겨찾기)은 맨 앞. 자리는 항상 비워 두어 번호 정렬을 유지한다
-                                Group {
-                                    if app.isFavorite(tr.storeID) {
-                                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
-                                            .accessibilityLabel("즐겨찾기")
-                                    } else {
-                                        Color.clear
-                                    }
-                                }
-                                .frame(width: 12)
                                 Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
                                     .font(.callout.monospacedDigit())
                                     .foregroundStyle(cur ? accent : .secondary)

@@ -31,8 +31,14 @@ extension AppModel {
     // MARK: - 즐겨찾기(별표)
 
     /// 곡이 즐겨찾기(좋아하는 음악)인지. 이 앱이 방금 바꾼 값이 있으면 그것을, 없으면 플레이어가 알려 준 목록을 따른다.
-    func isFavorite(_ storeID: String?) -> Bool {
-        FavoriteLogic.isFavorite(storeID: storeID, serverSet: favoriteSet, overrides: favorites)
+    func isFavorite(_ storeID: String?, itemID: String? = nil) -> Bool {
+        FavoriteLogic.isFavorite(storeID: storeID, itemID: itemID, serverSet: favoriteSet,
+                                 serverItemSet: favoriteItemSet, overrides: favorites)
+    }
+
+    /// 곡 행용: 곡 ID(storeID)로도, 보관함 곡 번호로도 대조한다(카탈로그 곡 "store:ID" 는 번호가 없다)
+    func isFavorite(item: LibraryItem) -> Bool {
+        isFavorite(item.favoriteStoreID, itemID: item.id.hasPrefix(QueueLogic.storePrefix) ? nil : item.id)
     }
 
     /// 별표 상태를 아직 알 수 없는가('좋아하는 음악' 목록을 받기 전이고 덮어쓴 값도 없음)
@@ -49,7 +55,7 @@ extension AppModel {
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let self else { return }
                 let r = self.library.favoriteSongIDs()
-                DispatchQueue.main.async { self.applyFavoriteSet(Set(r.ids), name: r.name) }
+                DispatchQueue.main.async { self.applyFavoriteSet(Set(r.ids), items: Set(r.items), name: r.name) }
             }
         } else if multipeer.isConnected {
             multipeer.send(Packet(command: CommandMessage(command: .requestFavoriteSet)))
@@ -57,9 +63,10 @@ extension AppModel {
     }
 
     /// 받은 목록을 반영하고, 이미 동기화됐거나 오래된 덮어쓰기는 정리한다.
-    func applyFavoriteSet(_ set: Set<String>, name: String?) {
+    func applyFavoriteSet(_ set: Set<String>, items: Set<String> = [], name: String?) {
         favoriteSetLoaded = name != nil
         favoriteSet = set
+        favoriteItemSet = items
         favorites = FavoriteLogic.prunedOverrides(favorites, times: favoriteOverrideTimes, serverSet: set, now: Date())
         AppLog.shared.add("즐겨찾기", name.map { "'\($0)' \(set.count)곡 받음" } ?? "'좋아하는 음악' 목록을 찾지 못함")
     }
@@ -77,6 +84,16 @@ extension AppModel {
         favoriteOverrideTimes[storeID] = Date()
         Haptics.light()
         sendFavorite(storeID: storeID, loved: wanted, title: title)
+    }
+
+    /// 곡 행 별 버튼: 목록·보관함 곡 번호까지 반영한 현재 상태를 뒤집는다.
+    func toggleFavorite(item: LibraryItem, storeID: String) {
+        guard requireConnection() else { return }
+        let wanted = !isFavorite(item: item)
+        favorites[storeID] = wanted
+        favoriteOverrideTimes[storeID] = Date()
+        Haptics.light()
+        sendFavorite(storeID: storeID, loved: wanted, title: item.title)
     }
 
     /// 곡 메뉴의 "즐겨찾기에 추가" / "즐겨찾기 해제"

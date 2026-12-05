@@ -54,6 +54,8 @@ struct FavoriteRequest: Codable, Equatable {
 struct FavoriteSetMessage: Codable, Equatable {
     var storeIDs: [String]
     var playlistName: String?    // 찾은 플레이리스트 이름(없으면 nil — 목록을 못 찾음)
+    /// 같은 곡들의 보관함 곡 번호(persistentID). 곡 ID 가 비어 있는 곡도 별을 표시하기 위해
+    var itemIDs: [String] = []
 }
 
 /// 플레이어 → 리모컨: 곡의 즐겨찾기 상태 (loved == nil 이면 조회 실패)

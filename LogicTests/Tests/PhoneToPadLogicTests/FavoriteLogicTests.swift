@@ -22,6 +22,7 @@ final class FavoriteLogicTests: XCTestCase {
         let obj = try JSONSerialization.jsonObject(with: FavoriteLogic.lovedBody) as? [String: Any]
         let attrs = obj?["attributes"] as? [String: Any]
         XCTAssertEqual(attrs?["value"] as? Int, 1)
+        XCTAssertEqual(obj?["type"] as? String, "rating")   // type 이 있어야 평점 요청으로 받아들여진다
     }
 
     func testFavoriteStoreIDFromLibraryAndCatalogItems() {
@@ -81,5 +82,18 @@ final class FavoriteLogicTests: XCTestCase {
         let back = try JSONDecoder().decode(Packet.self, from: JSONEncoder().encode(packet))
         XCTAssertEqual(back.favoriteSet?.storeIDs, ["1", "2"])
         XCTAssertEqual(RemoteCommand.requestFavoriteSet.rawValue, "requestFavoriteSet")
+    }
+
+    func testIsFavoriteAlsoMatchesLibraryItemIDWhenStoreIDIsMissing() {
+        // 곡 ID(storeID)가 없는 곡도 '좋아하는 음악' 목록의 보관함 곡 번호로 별이 표시돼야 한다
+        XCTAssertTrue(FavoriteLogic.isFavorite(storeID: nil, itemID: "555", serverSet: [],
+                                               serverItemSet: ["555"], overrides: [:]))
+        XCTAssertTrue(FavoriteLogic.isFavorite(storeID: "", itemID: "555", serverSet: [],
+                                               serverItemSet: ["555"], overrides: [:]))
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: nil, itemID: "556", serverSet: [],
+                                                serverItemSet: ["555"], overrides: [:]))
+        // 방금 해제했다면(덮어쓰기) 목록에 아직 남아 있어도 해제가 우선하는 것은 곡 ID 가 있을 때뿐
+        XCTAssertFalse(FavoriteLogic.isFavorite(storeID: "9", itemID: nil, serverSet: ["9"],
+                                                serverItemSet: [], overrides: ["9": false]))
     }
 }

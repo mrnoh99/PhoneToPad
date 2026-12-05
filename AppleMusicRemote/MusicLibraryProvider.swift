@@ -466,29 +466,35 @@ final class MusicLibraryProvider {
 
     /// '좋아하는 음악'(Favorite Songs) 플레이리스트에 든 곡들의 카탈로그 ID. 이 목록이 곧 즐겨찾기한 곡이다.
     /// 이름으로 찾는다(한국어/영어 이름). 못 찾으면 (빈 목록, nil). 보관함이 그대로면 저장해 둔 결과를 쓴다.
-    private var favoriteCache: (stamp: Date, ids: [String], name: String?)?
+    private var favoriteCache: (at: Date, ids: [String], items: [String], name: String?)?
     private let favoriteCacheLock = NSLock()
 
-    func favoriteSongIDs() -> (ids: [String], name: String?) {
-        let stamp = MPMediaLibrary.default().lastModifiedDate
+    /// 반환: (카탈로그 곡 ID 목록, 보관함 곡 번호 목록, 플레이리스트 이름). 결과는 10초만 저장한다 —
+    /// 보관함 수정 시각 기준으로 저장하면 Music 앱에서 즐겨찾기를 바꿔도 시각이 안 바뀔 때 낡은 목록을 계속 쓴다.
+    func favoriteSongIDs() -> (ids: [String], items: [String], name: String?) {
         favoriteCacheLock.lock()
-        if let hit = favoriteCache, hit.stamp == stamp { favoriteCacheLock.unlock(); return (hit.ids, hit.name) }
+        if let hit = favoriteCache, Date().timeIntervalSince(hit.at) < 10 {
+            favoriteCacheLock.unlock()
+            return (hit.ids, hit.items, hit.name)
+        }
         favoriteCacheLock.unlock()
 
         let names: Set<String> = ["좋아하는 음악", "즐겨찾는 노래", "즐겨찾기", "Favorite Songs", "Favourite Songs", "Favorites"]
         guard let playlist = allPlaylists().first(where: { names.contains($0.name ?? "") }) else {
             AppLog.shared.add("즐겨찾기", "'좋아하는 음악' 플레이리스트를 찾지 못했습니다")
-            return ([], nil)
+            return ([], [], nil)
         }
-        let ids = playlist.items.compactMap { item -> String? in
+        let songs = playlist.items
+        let ids = songs.compactMap { item -> String? in
             let s = item.playbackStoreID
             return (s.isEmpty || s == "0") ? nil : s
         }
-        AppLog.shared.add("즐겨찾기", "'\(playlist.name ?? "")' \(ids.count)곡")
+        let items = songs.map { String($0.persistentID) }
+        AppLog.shared.add("즐겨찾기", "'\(playlist.name ?? "")' \(songs.count)곡 (곡 ID 있는 곡 \(ids.count))")
         favoriteCacheLock.lock()
-        favoriteCache = (stamp, ids, playlist.name)
+        favoriteCache = (Date(), ids, items, playlist.name)
         favoriteCacheLock.unlock()
-        return (ids, playlist.name)
+        return (ids, items, playlist.name)
     }
 
     /// 곡 정렬: 제목순 / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순 / 역순.

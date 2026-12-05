@@ -172,7 +172,7 @@ struct TrackActions: View {
         if let sid = item.favoriteStoreID {
             // '좋아하는 음악' 목록을 받았으면 상태를 알아 맞는 항목 하나만, 아직 모르면 추가·해제를 둘 다 보여 준다.
             let unknown = app.favoriteStateUnknown(sid)
-            let isFav = app.isFavorite(sid)
+            let isFav = app.isFavorite(item: item)
             if unknown || !isFav {
                 Button { app.setFavorite(storeID: sid, loved: true, title: item.title) } label: {
                     Label("즐겨찾기에 추가", systemImage: "star")
@@ -247,5 +247,30 @@ struct PlaylistPickerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 곡 행 맨 앞의 별: 켜짐(노란 ★) / 꺼짐(흐린 ☆). 누르면 즐겨찾기를 켜고 끈다. 폭을 좁게(20pt) 둔다.
+/// Apple Music 곡 ID 가 없는 곡(로컬 파일)은 켜고 끌 수 없어 흐리게 비활성으로 보인다.
+struct FavoriteStar: View {
+    let app: AppModel
+    let item: LibraryItem
+
+    var body: some View {
+        let on = app.isFavorite(item: item)
+        let sid = item.favoriteStoreID
+        Button {
+            if let sid { app.toggleFavorite(item: item, storeID: sid) }
+        } label: {
+            Image(systemName: on ? "star.fill" : "star")
+                .font(.system(size: 11))
+                .foregroundStyle(on ? Color.yellow : Color.white.opacity(0.28))
+                .frame(width: 20, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(sid == nil)
+        .opacity(sid == nil && !on ? 0.25 : 1)
+        .accessibilityLabel(on ? "즐겨찾기 해제" : "즐겨찾기에 추가")
     }
 }

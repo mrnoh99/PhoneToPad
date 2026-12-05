@@ -122,6 +122,8 @@ final class AppModel: ObservableObject {
     @Published var favorites: [String: Bool] = [:] { didSet { favoritesRevision &+= 1 } }
     /// '좋아하는 음악' 목록에 있는 곡들의 카탈로그 ID (플레이어가 알려 준 값)
     @Published var favoriteSet: Set<String> = [] { didSet { favoritesRevision &+= 1 } }
+    /// 같은 목록의 보관함 곡 번호(persistentID) — 곡 ID 가 비어 있는 곡도 별을 표시하기 위해
+    @Published var favoriteItemSet: Set<String> = [] { didSet { favoritesRevision &+= 1 } }
     /// 별표 표시가 바뀔 때마다 올라가는 번호 — 곡 목록이 이 값이 바뀔 때만 다시 그려지게 한다
     @Published var favoritesRevision = 0
     /// '좋아하는 음악' 목록을 한 번이라도 받았는지(받기 전에는 별표 상태를 모른다)
@@ -342,7 +344,9 @@ final class AppModel: ObservableObject {
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
         multipeer.onFavoriteSet = { [weak self] msg in
-            DispatchQueue.main.async { self?.applyFavoriteSet(Set(msg.storeIDs), name: msg.playlistName) }
+            DispatchQueue.main.async {
+                self?.applyFavoriteSet(Set(msg.storeIDs), items: Set(msg.itemIDs), name: msg.playlistName)
+            }
         }
         multipeer.onFavorite = { [weak self] state in
             DispatchQueue.main.async {
@@ -695,7 +699,8 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 let r = self.library.favoriteSongIDs()
                 DispatchQueue.main.async {
-                    self.multipeer.send(Packet(favoriteSet: FavoriteSetMessage(storeIDs: r.ids, playlistName: r.name)))
+                    self.multipeer.send(Packet(favoriteSet: FavoriteSetMessage(storeIDs: r.ids, playlistName: r.name,
+                                                                                  itemIDs: r.items)))
                 }
             }
         case .requestFavorite:

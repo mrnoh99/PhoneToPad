@@ -182,7 +182,7 @@ struct RemoteControlView: View {
             Spacer(minLength: 0)
             // 별표: 즐겨찾기(좋아하는 음악)에 추가/해제. Apple Music 카탈로그 곡 ID 가 있는 곡만(로컬 파일은 불가)
             if let sid = app.nowPlaying?.storeID, !sid.isEmpty {
-                let loved = app.isFavorite(sid)
+                let loved = app.isFavorite(sid, itemID: app.nowPlaying?.itemID)
                 Button { app.toggleFavorite(storeID: sid, title: app.nowPlaying?.title) } label: {
                     Image(systemName: loved ? "star.fill" : "star")
                         .font(.system(size: 15, weight: .bold))
