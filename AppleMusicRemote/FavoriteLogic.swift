@@ -17,6 +17,12 @@ enum FavoriteLogic {
         return response.data?.first?.attributes?.value == 1
     }
 
-    /// 즐겨찾기로 설정(PUT)할 때의 본문
+    /// 평점을 좋아요(1)로 설정(PUT)할 때의 본문
     static let lovedBody = Data(#"{"attributes":{"value":1}}"#.utf8)
+
+    /// 즐겨찾기 API(POST /v1/me/favorites?ids[songs]=ID)의 본문. 본문 없이 보내면 반영되지 않는다.
+    static func favoriteBody(storeID: String) -> Data {
+        let object: [String: Any] = ["data": [["id": storeID, "type": "songs", "attributes": ["rating": 1]]]]
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+    }
 }

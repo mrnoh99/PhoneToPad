@@ -489,8 +489,25 @@ struct LibraryCollectionView: View {
     @State private var searchText = ""
     @State private var showQueue = false
     @State private var editMode: EditMode = .inactive
+    /// 이 목록에서 고른 정렬 (nil = 원래 순서). 목록마다 기억한다.
+    @State private var sort: LibrarySort?
 
-    private var request: LibraryRequest { LibraryRequest(category: ref.category, collectionID: ref.id) }
+    init(app: AppModel, net: MultipeerService, ref: LibraryCollectionRef) {
+        self.app = app
+        self.net = net
+        self.ref = ref
+        let raw = UserDefaults.standard.string(forKey: "collectionSort.\(ref.category.rawValue):\(ref.id)") ?? ""
+        self._sort = State(initialValue: LibrarySort(rawValue: raw))
+    }
+
+    private var request: LibraryRequest { LibraryRequest(category: ref.category, collectionID: ref.id, sort: sort) }
+
+    private func setSort(_ new: LibrarySort?) {
+        Haptics.selection()
+        sort = new
+        UserDefaults.standard.set(new?.rawValue, forKey: "collectionSort.\(ref.category.rawValue):\(ref.id)")
+        if new != nil { app.resetOrder(key: orderKey) }   // 정렬을 고르면 '내 순서'는 해제(정렬이 우선)
+    }
     private var hasItems: Bool { !(app.libraryLists[request]?.items.isEmpty ?? true) }
     private var orderKey: String { app.orderKey(ref.category, ref.id) }
     /// 스트리밍(카탈로그) 컬렉션은 순서를 저장하지 않는다(라이브러리 곡만).
@@ -500,7 +517,7 @@ struct LibraryCollectionView: View {
 
     private func play(itemID: String? = nil, shuffle: Bool? = nil) {
         app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id,
-                                           itemID: itemID, shuffle: shuffle, orderedIDs: playOrder))
+                                           itemID: itemID, shuffle: shuffle, orderedIDs: playOrder, sort: sort))
     }
 
     var body: some View {
@@ -538,6 +555,12 @@ struct LibraryCollectionView: View {
                 HStack(spacing: 14) {
                     if canReorder {
                         Menu {
+                            // 정렬: 원래(재생목록) 순서 / 제목 / 아티스트 / 최근 추가 / 역순
+                            Picker("정렬", selection: Binding(get: { sort }, set: { setSort($0) })) {
+                                Text("원래 순서").tag(LibrarySort?.none)
+                                ForEach(LibrarySort.detailOptions) { Text($0.label(for: ref.category)).tag(Optional($0)) }
+                            }
+                            Divider()
                             Button {
                                 withAnimation { editMode = editMode == .active ? .inactive : .active }
                             } label: {

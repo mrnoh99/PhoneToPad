@@ -121,7 +121,10 @@ final class MusicLibraryProvider {
         var all: [LibraryItem]
         if let cid = request.collectionID {
             let inAlbum = request.category == .albums
-            all = (collectionItems(category: request.category, id: cid) ?? []).map { songItem($0, inAlbum: inAlbum) }
+            var items = collectionItems(category: request.category, id: cid) ?? []
+            // 상세 화면에서 고른 정렬(없으면 원래 순서). 앨범은 트랙 순서가 정해져 있어 적용하지 않는다.
+            if let sort = request.sort, request.category != .albums { items = sortItems(items, by: sort) }
+            all = items.map { songItem($0, inAlbum: inAlbum) }
         } else {
             switch request.category {
             case .playlists: all = playlistTree()
@@ -330,6 +333,8 @@ final class MusicLibraryProvider {
             }.map { $0.item }
         case .recent:
             return built.sorted { $0.added > $1.added }.map { $0.item }
+        case .reversed:
+            return built.reversed().map { $0.item }
         }
     }
 
@@ -357,22 +362,26 @@ final class MusicLibraryProvider {
 
     /// 전체 장르 (곡 수 표시). 장르는 이름만 보여 주므로 썸네일은 만들지 않는다.
     private func genreLibraryItems() -> [LibraryItem] {
-        (MPMediaQuery.genres().collections ?? []).compactMap { c in
+        let result: [LibraryItem] = (MPMediaQuery.genres().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.genrePersistentID != 0 else { return nil }
             return LibraryItem(id: String(rep.genrePersistentID),
                                title: (rep.genre?.isEmpty == false ? rep.genre : nil) ?? "기타",
                                subtitle: "\(c.count)곡", count: c.count)
         }
+        AppLog.shared.add("목록", "장르 \(result.count)개")   // 아이패드 로그에서 목록이 만들어졌는지 확인용
+        return result
     }
 
     /// 전체 작곡가 (곡 수 표시)
     private func composerLibraryItems() -> [LibraryItem] {
-        (MPMediaQuery.composers().collections ?? []).compactMap { c in
+        let result: [LibraryItem] = (MPMediaQuery.composers().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.composerPersistentID != 0,
                   let name = rep.composer, !name.isEmpty else { return nil }
             return LibraryItem(id: String(rep.composerPersistentID), title: name,
                                subtitle: "\(c.count)곡", count: c.count)
         }
+        AppLog.shared.add("목록", "작곡가 \(result.count)개")
+        return result
     }
 
     /// 전체 곡 정렬: 제목순(기본) / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순.
@@ -383,7 +392,12 @@ final class MusicLibraryProvider {
         if downloadedOnly {
             query.addFilterPredicate(MPMediaPropertyPredicate(value: false, forProperty: MPMediaItemPropertyIsCloudItem))
         }
-        let items = query.items ?? []
+        return sortItems(query.items ?? [], by: sort)
+    }
+
+    /// 곡 정렬: 제목순 / 아티스트순(아티스트 → 앨범 → 디스크 → 트랙) / 최근 추가순 / 역순.
+    /// MPMediaItem 속성 접근이 느려서 정렬 키를 한 번만 읽어 둔 뒤 정렬한다.
+    private func sortItems(_ items: [MPMediaItem], by sort: LibrarySort) -> [MPMediaItem] {
         switch sort {
         case .title:
             let keyed = items.map { ($0.title ?? "", $0) }
@@ -404,6 +418,8 @@ final class MusicLibraryProvider {
         case .recent:
             let keyed = items.map { ($0.dateAdded, $0) }
             return keyed.sorted { $0.0 > $1.0 }.map { $0.1 }
+        case .reversed:
+            return items.reversed()
         }
     }
 
@@ -739,6 +755,11 @@ final class MusicLibraryProvider {
             items = collectionItems(category: request.category, id: cid) ?? []
         }
         guard !items.isEmpty else { return false }
+        // 상세 화면에서 고른 정렬이 있으면 그 순서로(곡·다운로드됨 전체 목록은 위에서 이미 정렬됨)
+        if let sort = request.sort, request.category != .albums,
+           request.category != .songLibrary, request.category != .downloadedLibrary {
+            items = sortItems(items, by: sort)
+        }
         // 리모컨의 '내 순서'가 있으면 그 순서로 큐를 만든다(없는 곡은 원래 순서로 뒤에)
         items = CustomOrder.apply(items, order: request.orderedIDs, id: { String($0.persistentID) })
         // 앨범을 재생하면 더 이상 플레이리스트 재생 중이 아니다

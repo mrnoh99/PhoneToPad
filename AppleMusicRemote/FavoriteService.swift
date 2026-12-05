@@ -50,7 +50,13 @@ enum FavoriteService {
         // 1) 즐겨찾기 API (별표)
         if let url = favoritesURL(storeID) {
             var request = URLRequest(url: url)
-            request.httpMethod = loved ? "POST" : "DELETE"
+            if loved {
+                request.httpMethod = "POST"
+                request.httpBody = FavoriteLogic.favoriteBody(storeID: storeID)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            } else {
+                request.httpMethod = "DELETE"
+            }
             await attempt(loved ? "즐겨찾기 API 추가" : "즐겨찾기 API 해제", request)
         }
         // 2) 곡 평점(좋아요)

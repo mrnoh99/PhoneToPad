@@ -45,6 +45,12 @@ struct LibraryLoadState<Content: View>: View {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("목록을 받아오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                    // 두 기기의 앱 빌드가 다르면(예: 아이폰만 새 빌드) 새 분류 요청을 아이패드가 해석하지 못해 응답이 오지 않는다
+                    if let peer = net.peerBuild, peer != AppInfo.build {
+                        Text("아이패드의 앱 빌드(\(peer))가 이 기기(\(AppInfo.build))와 달라 목록을 받지 못할 수 있습니다. 두 기기를 같은 빌드로 맞춰 주세요.")
+                            .font(.caption).foregroundStyle(.orange)
+                            .multilineTextAlignment(.center).padding(.horizontal, 24)
+                    }
                     if !app.libraryLoading.contains(request) {
                         Button("다시 시도") { app.requestLibrary(request, force: true) }
                             .font(.footnote)

@@ -43,4 +43,13 @@ final class FavoriteLogicTests: XCTestCase {
         let oldItem = #"{"id":"5","title":"x"}"#
         XCTAssertNil(try JSONDecoder().decode(LibraryItem.self, from: Data(oldItem.utf8)).storeID)
     }
+
+    func testFavoriteBodyMatchesAppleMusicApiShape() throws {
+        // POST /v1/me/favorites?ids[songs]=ID 의 본문: {"data":[{"id":ID,"type":"songs","attributes":{"rating":1}}]}
+        let obj = try JSONSerialization.jsonObject(with: FavoriteLogic.favoriteBody(storeID: "900")) as? [String: Any]
+        let item = (obj?["data"] as? [[String: Any]])?.first
+        XCTAssertEqual(item?["id"] as? String, "900")
+        XCTAssertEqual(item?["type"] as? String, "songs")
+        XCTAssertEqual((item?["attributes"] as? [String: Any])?["rating"] as? Int, 1)
+    }
 }

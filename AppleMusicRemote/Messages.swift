@@ -166,6 +166,7 @@ enum LibrarySort: String, Codable, CaseIterable, Identifiable {
     case title      // 제목(앨범·곡) / 이름(아티스트)
     case artist     // 아티스트
     case recent     // 최근 추가
+    case reversed   // 역순 (상세 화면 전용: 원래 순서를 뒤집는다)
 
     var id: String { rawValue }
 
@@ -174,8 +175,12 @@ enum LibrarySort: String, Codable, CaseIterable, Identifiable {
         case .title:  return [.artistLibrary, .genreLibrary, .composerLibrary].contains(category) ? "이름" : "제목"
         case .artist: return "아티스트"
         case .recent: return "최근 추가"
+        case .reversed: return "역순"
         }
     }
+
+    /// 플레이리스트·아티스트·장르·작곡가 상세(곡 목록)에서 고를 수 있는 정렬. 선택하지 않으면 원래(재생목록) 순서.
+    static let detailOptions: [LibrarySort] = [.title, .artist, .recent, .reversed]
 
     /// 분류별로 고를 수 있는 정렬 (플레이리스트는 폴더 구조가 있어 정렬을 고르지 않는다)
     static func options(for category: LibraryCategory) -> [LibrarySort] {

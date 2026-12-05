@@ -139,4 +139,14 @@ final class MessagesTests: XCTestCase {
         let withSort = PlayLibraryRequest(category: .songLibrary, collectionID: "all", itemID: "1", sort: .recent)
         XCTAssertEqual(try roundTrip(withSort).sort, .recent)
     }
+
+    func testDetailSortOptions() throws {
+        XCTAssertEqual(LibrarySort.detailOptions, [.title, .artist, .recent, .reversed])
+        XCTAssertEqual(LibrarySort.reversed.label(for: .playlists), "역순")
+        XCTAssertEqual(LibrarySort.reversed.rawValue, "reversed")
+        // 상세 요청: 정렬이 없으면 원래 순서(nil)로, 이전 빌드 요청과 같다
+        let req = LibraryRequest(category: .playlists, collectionID: "9", sort: .recent)
+        XCTAssertEqual(try roundTrip(req).sort, .recent)
+        XCTAssertNil(LibraryRequest(category: .playlists, collectionID: "9").sort)
+    }
 }
