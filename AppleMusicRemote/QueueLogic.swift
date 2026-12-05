@@ -103,6 +103,11 @@ enum QueueLogic {
         return Array(queue[(ai + 1)...])
     }
 
+    /// 플레이리스트로 저장할 곡들: (재생한 곡) + 지금 곡부터 남은 대기열. 지금 곡이 큐에 없으면 재생한 곡만(포함 시).
+    static func playlistEntries(history: [QueueEntry], queue: [QueueEntry], cur: Current, includeHistory: Bool) -> [QueueEntry] {
+        (includeHistory ? history : []) + upcoming(queue, cur: cur)
+    }
+
     /// 다음에 재생 = 지금 곡 바로 뒤, 맨 뒤 = 끝.
     /// 앱이 큐를 모르는 상태(기록 없음)에서 지금 곡이 있으면 그 곡만 시드로 시작한다.
     /// 기록은 있는데 지금 곡을 못 찾으면 '다음에 재생'도 끝에 붙인다.
@@ -116,5 +121,26 @@ enum QueueLogic {
         }
         if next, let idx { q.insert(entry, at: idx + 1) } else { q.append(entry) }
         return q
+    }
+}
+
+/// 대기열을 저장할 플레이리스트의 이름 규칙
+enum PlaylistNaming {
+    static let maxLength = 80
+
+    /// 기본 이름: "대기열 2026-12-05 21:30"
+    static func defaultName(for date: Date, timeZone: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return "대기열 " + f.string(from: date)
+    }
+
+    /// 앞뒤 공백을 지우고 너무 길면 자른다. 비어 있으면 fallback.
+    static func sanitized(_ raw: String, fallback: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return fallback }
+        return String(t.prefix(maxLength))
     }
 }

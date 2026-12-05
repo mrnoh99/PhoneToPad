@@ -144,4 +144,28 @@ final class QueueFlowTests: XCTestCase {
         XCTAssertEqual(QueueHistoryStore.load(from: defaults), [])
         XCTAssertNil(defaults.data(forKey: QueueHistoryStore.key))
     }
+
+    // MARK: 플레이리스트로 저장
+
+    func testPlaylistEntriesAreHistoryThenUpcoming() {
+        let queue = [e("A"), e("B"), e("C"), e("D")]
+        let history = [e("x"), e("y")]
+        // 지금 C: 지금 곡부터 남은 대기열 [C, D] (이미 들은 A, B 는 재생한 곡 목록 쪽에 있다)
+        XCTAssertEqual(ids(QueueLogic.playlistEntries(history: history, queue: queue, cur: cur("C"), includeHistory: true)),
+                       ["x", "y", "C", "D"])
+        XCTAssertEqual(ids(QueueLogic.playlistEntries(history: history, queue: queue, cur: cur("C"), includeHistory: false)),
+                       ["C", "D"])
+        // 지금 곡이 큐에 없으면 대기열은 비고(낡은 큐를 저장하지 않는다) 재생한 곡만 남는다
+        XCTAssertEqual(ids(QueueLogic.playlistEntries(history: history, queue: queue, cur: cur("zz"), includeHistory: true)),
+                       ["x", "y"])
+        XCTAssertTrue(QueueLogic.playlistEntries(history: history, queue: queue, cur: cur("zz"), includeHistory: false).isEmpty)
+    }
+
+    func testPlaylistNaming() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(PlaylistNaming.defaultName(for: Date(timeIntervalSince1970: 0), timeZone: utc), "대기열 1970-01-01 00:00")
+        XCTAssertEqual(PlaylistNaming.sanitized("  내 대기열  ", fallback: "기본"), "내 대기열")
+        XCTAssertEqual(PlaylistNaming.sanitized("   ", fallback: "기본"), "기본")
+        XCTAssertEqual(PlaylistNaming.sanitized(String(repeating: "가", count: 200), fallback: "기본").count, PlaylistNaming.maxLength)
+    }
 }

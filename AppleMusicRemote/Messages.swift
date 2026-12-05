@@ -26,6 +26,7 @@ enum RemoteCommand: String, Codable {
     case setFavorite        // 함께 오는 `favorite` 곡을 즐겨찾기에 추가/해제 (플레이어의 Apple Music 계정)
     case requestFavorite    // 함께 오는 `favorite` 곡의 즐겨찾기 여부 요청
     case requestFavoriteSet // '좋아하는 음악' 목록의 곡 ID 전체 요청 (곡마다 별표를 표시하기 위해)
+    case saveQueue          // 함께 오는 `saveQueue` 요청으로 재생 대기열(과 재생한 곡)을 새 플레이리스트로 저장
     case clearQueue         // 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김)
     case setQueueOrder      // 함께 오는 `queueIDs`(지금 곡부터 남은 항목의 새 순서)로 재생 대기열을 고쳐 짠다(순서 변경·삭제)
 }
@@ -38,6 +39,7 @@ struct CommandMessage: Codable {
     var play: PlayLibraryRequest? = nil     // playLibrary 일 때만 사용
     var enqueue: EnqueueRequest? = nil      // enqueueNext/enqueueLater 일 때만 사용
     var addToPlaylist: AddToPlaylistRequest? = nil  // addToPlaylist 일 때만 사용
+    var saveQueue: SaveQueueRequest? = nil          // saveQueue 일 때만 사용
     var thumbIDs: [String]? = nil           // requestThumbs 일 때만 사용
     /// setVolume 일 때: true 면 드래그 중간값 — 플레이어가 곡 정보를 다시 보내지(에코) 않는다.
     var quiet: Bool? = nil
@@ -113,6 +115,12 @@ struct AudioOutputInfo: Codable, Equatable {
 }
 
 /// 리모컨 → 플레이어: 곡을 사용자 플레이리스트에 추가.
+/// 리모컨 → 플레이어: 지금 대기열(지금 곡부터)을 새 플레이리스트로 저장. includeHistory 면 이미 재생한 곡도 앞에 넣는다.
+struct SaveQueueRequest: Codable, Equatable {
+    var name: String
+    var includeHistory: Bool
+}
+
 struct AddToPlaylistRequest: Codable, Equatable {
     var itemID: String       // LibraryItem.id (라이브러리 곡 persistentID / "store:" 스트리밍)
     var playlistID: String   // 대상 플레이리스트 persistentID

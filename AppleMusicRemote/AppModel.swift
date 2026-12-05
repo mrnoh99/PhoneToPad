@@ -741,6 +741,16 @@ final class AppModel: ObservableObject {
             sendQueue()
         case .clearQueue:
             library.clearQueue()
+        case .saveQueue:
+            guard let r = cmd.saveQueue else { return }
+            library.saveQueueAsPlaylist(name: r.name, includeHistory: r.includeHistory) { [weak self] saved, total in
+                let message: String?
+                if saved == 0 { message = total == 0 ? "저장할 곡이 없습니다." : "플레이리스트를 만들지 못했습니다(아이패드 미디어 라이브러리 권한 확인)." }
+                else if saved < total { message = "\(total)곡 중 \(saved)곡만 저장했습니다(나머지는 찾지 못함)." }
+                else { message = nil }
+                self?.multipeer.send(Packet(ack: AckMessage(command: .saveQueue, ok: saved > 0, message: message,
+                                                            title: "\(PlaylistNaming.sanitized(r.name, fallback: "대기열")) (\(saved)곡)")))
+            }
         case .setQueueOrder:
             guard let ids = cmd.queueIDs else { return }
             let ok = library.setQueueOrder(ids)

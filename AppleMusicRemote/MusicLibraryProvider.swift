@@ -1205,6 +1205,57 @@ final class MusicLibraryProvider {
         managedQueue = QueueLogic.inserting(entry, into: managedQueue, next: next, cur: current, seed: seed)
     }
 
+    /// 지금 대기열(지금 곡부터)을 새 플레이리스트로 저장한다. includeHistory 면 이미 재생한 곡도 앞에 넣는다.
+    /// completion(저장한 곡 수, 전체 곡 수) — 곡을 못 찾거나 추가에 실패한 곡은 건너뛴다. 메인 스레드에서 호출.
+    func saveQueueAsPlaylist(name: String, includeHistory: Bool, completion: @escaping (Int, Int) -> Void) {
+        guard MPMediaLibrary.authorizationStatus() == .authorized else { completion(0, 0); return }
+        var current = QueueLogic.Current(itemID: nil, storeID: nil)
+        if let cur = player.nowPlayingItem {
+            let store = cur.playbackStoreID
+            current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                         storeID: (store.isEmpty || store == "0") ? nil : store)
+        }
+        let entries = QueueLogic.playlistEntries(history: history, queue: managedQueue, cur: current, includeHistory: includeHistory)
+        guard !entries.isEmpty else { completion(0, 0); return }
+        let title = PlaylistNaming.sanitized(name, fallback: PlaylistNaming.defaultName(for: Date()))
+        AppLog.shared.add("플레이리스트", "대기열 저장 시작 — '\(title)' \(entries.count)곡")
+        let meta = MPMediaPlaylistCreationMetadata(name: title)
+        MPMediaLibrary.default().getPlaylist(with: UUID(), creationMetadata: meta) { [weak self] playlist, error in
+            DispatchQueue.main.async {
+                guard let self, let playlist else {
+                    AppLog.shared.add("플레이리스트", "만들지 못함 — \(error.map { "\($0)" } ?? "알 수 없음")")
+                    completion(0, entries.count)
+                    return
+                }
+                self.addEntries(entries, to: playlist, index: 0, saved: 0) { saved in
+                    AppLog.shared.add("플레이리스트", "저장 끝 — \(saved)/\(entries.count)곡")
+                    completion(saved, entries.count)
+                }
+            }
+        }
+    }
+
+    /// 곡을 순서대로 하나씩 추가한다(순서를 지키려고 이어서 실행).
+    private func addEntries(_ entries: [QueueEntry], to playlist: MPMediaPlaylist, index: Int, saved: Int,
+                            done: @escaping (Int) -> Void) {
+        guard index < entries.count else { done(saved); return }
+        let e = entries[index]
+        let next: (Bool) -> Void = { [weak self] ok in
+            DispatchQueue.main.async {
+                self?.addEntries(entries, to: playlist, index: index + 1, saved: saved + (ok ? 1 : 0), done: done)
+            }
+        }
+        if e.id.hasPrefix(Self.storePrefix) {
+            playlist.addItem(withProductID: String(e.id.dropFirst(Self.storePrefix.count))) { error in next(error == nil) }
+        } else if let pid = UInt64(e.id), let item = resolveSong(pid) {
+            playlist.add([item]) { error in next(error == nil) }
+        } else if let sid = e.storeID, !sid.isEmpty, sid != "0" {
+            playlist.addItem(withProductID: sid) { error in next(error == nil) }
+        } else {
+            next(false)
+        }
+    }
+
     /// 곡을 사용자 플레이리스트에 추가한다.
     func addToPlaylist(itemID: String, playlistID: String, storeID: String? = nil, completion: @escaping (Bool) -> Void) {
         guard MPMediaLibrary.authorizationStatus() == .authorized,

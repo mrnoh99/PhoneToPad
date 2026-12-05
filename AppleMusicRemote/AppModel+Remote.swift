@@ -297,6 +297,10 @@ extension AppModel {
             showToast("플레이리스트에 추가: \(name)")
             Haptics.success()
             refreshAfterPlaylistChange()
+        case .saveQueue:
+            showToast("플레이리스트로 저장: \(name)" + (ack.message.map { " — \($0)" } ?? ""))
+            Haptics.success()
+            requestLibrary(.playlistTree, force: true)
         default: break
         }
     }
@@ -313,6 +317,21 @@ extension AppModel {
             return
         }
         multipeer.send(Packet(command: CommandMessage(command: .setQueueOrder, queueIDs: ids)))
+    }
+
+    /// 지금 대기열(과 재생한 곡)을 새 플레이리스트로 저장한다. 결과 토스트는 플레이어의 ack 로.
+    func saveQueueAsPlaylist(name: String, includeHistory: Bool) {
+        guard requireConnection() else { return }
+        let req = SaveQueueRequest(name: name, includeHistory: includeHistory)
+        Haptics.light()
+        if role == .player {
+            library.saveQueueAsPlaylist(name: name, includeHistory: includeHistory) { [weak self] saved, total in
+                self?.showToast(saved > 0 ? "플레이리스트로 저장: \(saved)/\(total)곡" : "저장하지 못했습니다")
+                self?.requestLibrary(.playlistTree, force: true)
+            }
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .saveQueue, saveQueue: req)))
     }
 
     /// 모두 지우기: 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김). 화면은 먼저 바꾸고 플레이어에 알린다.

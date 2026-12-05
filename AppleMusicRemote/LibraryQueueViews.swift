@@ -16,6 +16,8 @@ struct QueueView: View {
     @State private var pickerSong: LibraryItem?
     /// 전체 삭제 확인
     @State private var confirmClear = false
+    /// 플레이리스트로 저장 시트
+    @State private var showSave = false
     /// 손잡이를 끄는 중인 행 번호와 세로 이동량. GestureState 라서 끌기가 끝나거나 취소되면(목록이 갱신돼 행이 다시 만들어진 경우 포함) 저절로 원래대로 돌아온다.
     @GestureState private var drag: QueueDragInfo?
     @State private var rowHeight: CGFloat = 56
@@ -256,9 +258,20 @@ struct QueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
-                if managedRows.count > 1 || !app.appQueueHistory.isEmpty {
+                if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("모두 지우기", role: .destructive) { confirmClear = true }
+                        Menu {
+                            Button { showSave = true } label: {
+                                Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
+                            }
+                            if managedRows.count > 1 || !app.appQueueHistory.isEmpty {
+                                Button(role: .destructive) { confirmClear = true } label: {
+                                    Label("모두 지우기", systemImage: "trash")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
                     }
                 }
             }
@@ -271,6 +284,9 @@ struct QueueView: View {
                 Button("취소", role: .cancel) {}
             }
             .onAppear { app.sendCommand(.requestQueue) }
+            .sheet(isPresented: $showSave) {
+                SaveQueueSheet(app: app, queueCount: managedRows.count, historyCount: app.appQueueHistory.count)
+            }
             .sheet(item: $pickerSong) { song in
                 PlaylistPickerSheet(app: app, song: song)
             }
@@ -497,4 +513,45 @@ private struct QueueRowHeightKey: PreferenceKey {
 private struct QueueDragInfo: Equatable {
     var index: Int
     var y: CGFloat
+}
+
+/// 지금 대기열(과 재생한 곡)을 새 플레이리스트로 저장하는 시트
+private struct SaveQueueSheet: View {
+    @ObservedObject var app: AppModel
+    let queueCount: Int
+    let historyCount: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = PlaylistNaming.defaultName(for: Date())
+    @State private var includeHistory = true
+
+    private var total: Int { queueCount + (includeHistory ? historyCount : 0) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("플레이리스트 이름") {
+                    TextField("이름", text: $name)
+                }
+                Section {
+                    Toggle("이미 재생한 곡 포함 (\(historyCount)곡)", isOn: $includeHistory)
+                        .disabled(historyCount == 0)
+                } footer: {
+                    Text("재생 중인 곡부터 남은 대기열 \(queueCount)곡을 저장합니다. 총 \(total)곡이 아이패드 보관함에 새 플레이리스트로 만들어집니다.")
+                }
+            }
+            .navigationTitle("플레이리스트로 저장")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("저장") {
+                        app.saveQueueAsPlaylist(name: name, includeHistory: includeHistory && historyCount > 0)
+                        dismiss()
+                    }
+                    .disabled(total == 0)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
 }
