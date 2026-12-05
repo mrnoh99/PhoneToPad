@@ -103,10 +103,10 @@ struct QueueView: View {
                                     // Apple Music 편집 화면과 같은 구성: ☆ · 곡 · ⋯ 메뉴 · ∧∨ · ≡
                                     FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
                                     LibraryRow(title: e.title, subtitle: e.artist,
-                                               leading: isCurrent(e) ? .icon("speaker.wave.2.fill")
-                                                   : (e.id.hasPrefix(QueueLogic.storePrefix) ? .icon("music.note")
-                                                      : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note")),
-                                               highlight: isCurrent(e) ? app.themeAccent : nil)
+                                               leading: e.id.hasPrefix(QueueLogic.storePrefix) ? .icon("music.note")
+                                                   : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note"),
+                                               highlight: isCurrent(e) ? app.themeAccent : nil,
+                                               playing: isCurrent(e))
                                     TrackMenu(app: app, item: song, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
@@ -117,21 +117,6 @@ struct QueueView: View {
                                     .foregroundStyle(app.themeAccent)
                                     // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
                                     if !isCurrent(e) {
-                                        // 위/아래로 한 칸 이동(Apple Music 편집 화면처럼)
-                                        VStack(spacing: 0) {
-                                            Button { moveRow(index, by: -1) } label: {
-                                                Image(systemName: "chevron.up").font(.footnote.weight(.semibold))
-                                                    .frame(width: 34, height: 24).contentShape(Rectangle())
-                                            }
-                                            .disabled(index <= 1)
-                                            Button { moveRow(index, by: 1) } label: {
-                                                Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
-                                                    .frame(width: 34, height: 24).contentShape(Rectangle())
-                                            }
-                                            .disabled(index >= managedRows.count - 1)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .foregroundStyle(app.themeAccent)
                                         Image(systemName: "line.3.horizontal")
                                             .font(.body)
                                             .foregroundStyle(dragID == e.id ? app.themeAccent : Color.secondary)
@@ -154,6 +139,8 @@ struct QueueView: View {
                                                     }
                                             )
                                             .accessibilityLabel("순서 이동")
+                                    } else {
+                                        Color.clear.frame(width: 48, height: 48)   // 재생 중인 행도 ⋯ 위치가 같게 자리를 둔다
                                     }
                                 }
                                 .background(GeometryReader { g in Color.clear.preference(key: QueueRowHeightKey.self, value: g.size.height) })

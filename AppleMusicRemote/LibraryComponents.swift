@@ -141,9 +141,19 @@ struct LibraryRow: View {
     var duration: Double? = nil
     var leading: Leading
     var highlight: Color? = nil
+    /// 지금 재생 중인 곡: 앨범아트 자리를 그대로 두고 그 위에 스피커 배지를 얹는다(행마다 글자 시작 위치가 같게)
+    var playing: Bool = false
     var body: some View {
         HStack(spacing: 12) {
             leadingView
+                .overlay {
+                    if playing {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.5))
+                            .frame(width: 40, height: 40)
+                            .overlay(Image(systemName: "speaker.wave.2.fill").font(.system(size: 14))
+                                .foregroundStyle(highlight ?? .white))
+                    }
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.callout.weight(highlight == nil ? .regular : .semibold))

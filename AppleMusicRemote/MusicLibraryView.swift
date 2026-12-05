@@ -878,8 +878,7 @@ struct TrackList: View {
     }
 
     private func leading(for item: LibraryItem, index: Int, current: Bool) -> LibraryRow.Leading {
-        // 모든 곡 목록이 같은 모양: ☆ · 앨범아트 · 제목/부제 · 길이 · ⋯ (재생 중인 곡은 스피커 아이콘)
-        if current { return .icon("speaker.wave.2.fill") }
+        // 모든 곡 목록이 같은 모양: ☆ · 앨범아트 · 제목/부제 · 길이 · ⋯ (재생 중인 곡은 앨범아트 위에 스피커 배지)
         return .thumb(id: item.id, store: app.thumbs, placeholder: "music.note")   // 지연 로딩 썸네일
     }
 
@@ -900,30 +899,13 @@ struct TrackList: View {
                             Button { Haptics.light(); onSelect(item) } label: {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
-                                           highlight: current ? accent : nil)
+                                           highlight: current ? accent : nil, playing: current)
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item, onPlayFromHere: { onSelect(item) },
                                       moveUp: onMove.map { m in { m(IndexSet(integer: index), index - 1) } },
                                       moveDown: onMove.map { m in { m(IndexSet(integer: index), index + 2) } },
                                       canMoveUp: index > 0, canMoveDown: index < filtered.count - 1)
-                            // 순서 편집 중에는 Apple Music 처럼 ∧∨ 한 칸 이동 화살표도 보인다(오른쪽 ≡ 는 기본 제공)
-                            if let m = onMove {
-                                VStack(spacing: 0) {
-                                    Button { Haptics.selection(); m(IndexSet(integer: index), index - 1) } label: {
-                                        Image(systemName: "chevron.up").font(.footnote.weight(.semibold))
-                                            .frame(width: 34, height: 24).contentShape(Rectangle())
-                                    }
-                                    .disabled(index <= 0)
-                                    Button { Haptics.selection(); m(IndexSet(integer: index), index + 2) } label: {
-                                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
-                                            .frame(width: 34, height: 24).contentShape(Rectangle())
-                                    }
-                                    .disabled(index >= filtered.count - 1)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(accent)
-                            }
                         }
                         .id(item.id)
                         // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
