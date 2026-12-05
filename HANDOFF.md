@@ -212,3 +212,6 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 - 기본값: 리모컨(아이폰) 켜짐, 플레이어(아이패드) 꺼짐(DAC 샘플레이트 간섭 우려; 아이패드는 화면 분할 권장). 토글: 연결 진단 화면 › 백그라운드.
 - 켜진 상태에서는 백그라운드 진입 시 FWPlayer 연결을 끊지 않음(ContentView).
 - 미검증: 기기에서 잠금/다른 앱 전환 후 연결 유지 여부. 무음 세션이 Music 재생·SACD 레이트에 영향을 주는지 확인 필요.
+
+## 14. FWPlayer 쪽 요청
+- FWPlayer 가 background 면 PhoneToPad 가 찾지 못함(앞으로 오면 즉시 연결). FWPlayer 쪽 수정 요청은 `FWPLAYER_CHANGES.md` 참고. 그 전까지는 화면 분할 운용.
