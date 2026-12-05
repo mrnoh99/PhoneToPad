@@ -631,12 +631,13 @@ final class AppModel: ObservableObject {
         playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries))
     }
 
-    /// 곡 행을 탭해 재생: 이미 재생 중인 대기열이 있고 지금 곡 뒤에 이어질 곡이 있으면, 그 곡을 대기열 맨 앞에 넣고
-    /// 기존 대기열은 그 뒤에 그대로 이어 붙인다(대기열 전체가 지워지지 않는다).
-    /// 이어질 곡이 없으면(대기열이 비었거나 지금 곡이 마지막) 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
+    /// 곡 행을 탭해 재생: 이미 재생 중인 곡이 있으면 그 곡을 대기열 맨 앞에 넣고, 듣던 곡(끝나지 않음)과 기존 대기열은
+    /// 한 칸씩 뒤로 밀려 그 뒤에 이어진다(대기열이 지워지지 않는다).
+    /// 대기열을 아는지는 이 기기(리모컨)가 판단하지 않는다 — 아이폰이 가진 대기열 사본은 앱을 켠 직후나 다시 연결한 직후에는
+    /// 비어 있어서, 그걸로 판단하면 대기열을 덮어쓰게 됐다. 순서를 아는지 모르는지는 아이패드가 정한다.
+    /// 아무것도 재생 중이 아니면 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
     func playNow(_ item: LibraryItem, fromHere: () -> Void) {
-        let upcoming = QueueLogic.upcoming(appQueue, cur: queueCurrent).dropFirst()
-        if upcoming.isEmpty {
+        guard let np = nowPlaying, !np.title.isEmpty, np.title != "재생 중인 곡 없음" else {
             fromHere()
             return
         }

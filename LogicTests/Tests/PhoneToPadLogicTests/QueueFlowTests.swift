@@ -62,11 +62,12 @@ final class QueueFlowTests: XCTestCase {
 
     // MARK: 곡 탭 재생(대기열 유지)
 
-    func testKeepingQueuePutsNewSongFirstAndKeepsWhatFollowsTheCurrent() {
+    func testKeepingQueuePutsNewSongFirstAndPushesTheRestBack() {
         let existing = [e("A"), e("B"), e("C"), e("D")]
-        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: cur("B"))), ["X", "C", "D"])
-        // 지금 곡이 마지막이면 이어질 곡이 없다
-        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: cur("D"))), ["X"])
+        // 듣던 곡 B 는 끝나지 않았으므로 새 곡 X 바로 다음에 다시 이어지고, 기존 대기열(C, D)이 그 뒤로 한 칸 밀린다
+        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: cur("B"))), ["X", "B", "C", "D"])
+        // 지금 곡이 마지막이어도 듣던 곡은 새 곡 뒤에 남는다
+        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: cur("D"))), ["X", "D"])
         // 기록에 지금 곡이 없으면 새 곡만
         XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: cur("zz"))), ["X"])
     }
@@ -74,7 +75,8 @@ final class QueueFlowTests: XCTestCase {
     func testKeepingQueueFindsStreamingCurrentByStoreID() {
         let existing = [e("store:1"), e("store:2"), e("store:3")]
         let current = QueueLogic.Current(itemID: "0", storeID: "1")
-        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: current)), ["X", "store:2", "store:3"])
+        XCTAssertEqual(ids(QueueLogic.keepingQueue(new: [e("X")], existing: existing, cur: current)),
+                       ["X", "store:1", "store:2", "store:3"])
     }
 
     // MARK: 편집 적용
@@ -108,18 +110,19 @@ final class QueueFlowTests: XCTestCase {
         }
         XCTAssertEqual(ids(history), ["A", "B"])
 
-        // C 를 듣는 중에 다른 곡 X 를 탭 → X 가 맨 앞, 기존 대기열(D)은 뒤에 유지
+        // C 를 듣는 중에 다른 곡 X 를 탭 → X 가 맨 앞, 듣던 C(끝나지 않음)와 기존 대기열(D)이 뒤로 밀려 이어진다
         queue = QueueLogic.keepingQueue(new: [e("X")], existing: queue, cur: cur("C"))
-        XCTAssertEqual(ids(queue), ["X", "D"])
-        // 곡이 C → X 로 바뀐다: C 가 재생한 곡에 쌓인다
+        XCTAssertEqual(ids(queue), ["X", "C", "D"])
+        // C 는 대기열에 남으므로 '재생한 곡'에는 넣지 않는다(플레이어가 lastNow 를 비운다)
+        last = nil
         history = QueueLogic.pushingHistory(history, last: last, new: e("X"))
         last = e("X")
-        XCTAssertEqual(ids(history), ["A", "B", "C"])
+        XCTAssertEqual(ids(history), ["A", "B"])
 
-        // X 를 듣다가 이전 곡 → 가장 최근에 들은 C 로 돌아가고, X 와 D 가 그 뒤에 이어진다
+        // X 를 듣다가 이전 곡 → 가장 최근에 들은 B 로 돌아가고, X, C, D 가 그 뒤에 이어진다
         let back = try XCTUnwrap(QueueLogic.steppingBack(history: history, queue: queue, cur: cur("X")))
-        XCTAssertEqual(ids(back.entries), ["C", "X", "D"])
-        XCTAssertEqual(ids(back.history), ["A", "B"])
+        XCTAssertEqual(ids(back.entries), ["B", "X", "C", "D"])
+        XCTAssertEqual(ids(back.history), ["A"])
     }
 
     // MARK: 저장

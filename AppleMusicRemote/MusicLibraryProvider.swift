@@ -848,11 +848,18 @@ final class MusicLibraryProvider {
             lastPlayedPlaylistID = nil
             var finalEntries = entries
             if request.keepQueue == true, let cur = player.nowPlayingItem {
-                // 지금 곡 뒤에 이어질 기존 대기열을 새 곡들 뒤에 그대로 붙인다(지금 곡은 새 곡으로 대체된다)
                 let store = cur.playbackStoreID
                 let current = QueueLogic.Current(itemID: String(cur.persistentID),
                                                  storeID: (store.isEmpty || store == "0") ? nil : store)
-                finalEntries = QueueLogic.keepingQueue(new: entries, existing: managedQueue, cur: current)
+                if QueueLogic.index(of: current, in: managedQueue) == nil {
+                    // 이 앱이 만든 대기열이 아니라 순서를 모른다(예: 앱을 다시 켰거나 Music 앱에서 시작한 재생):
+                    // 시스템 큐는 그대로 두고 새 곡을 지금 곡 바로 뒤에 끼워 넣어 기존 대기열을 모두 유지한다
+                    if insertAndSkip(entries, cur: cur) { return true }
+                } else {
+                    // 새 곡을 맨 앞에, 듣던 곡(끝나지 않음)과 기존 대기열은 그 뒤에 한 칸씩 밀려 이어진다
+                    finalEntries = QueueLogic.keepingQueue(new: entries, existing: managedQueue, cur: current)
+                    lastNow = nil   // 듣던 곡은 대기열에 남으므로 '재생한 곡'에 넣지 않는다
+                }
             }
             let descriptors = makeDescriptors(finalEntries)
             guard let first = descriptors.first else { return false }
@@ -1048,6 +1055,34 @@ final class MusicLibraryProvider {
         }
         history = QueueLogic.pushingHistory(history, last: lastNow, new: entry)
         lastNow = entry
+    }
+
+    /// 대기열 순서를 모를 때의 '끼워 넣어 재생': 시스템 큐는 건드리지 않고, 새 곡들을 지금 곡 바로 뒤에 넣은 다음
+    /// 듣던 곡(끝나지 않음)을 그 뒤에 다시 넣고 새 곡으로 넘어간다. 기존 대기열은 모두 그 뒤에 그대로 이어진다.
+    /// 넣은 것이 반영되기 전에 넘어가면 어긋날 수 있어 조금 뒤에 넘어간다.
+    private func insertAndSkip(_ entries: [QueueEntry], cur: MPMediaItem) -> Bool {
+        let newDescriptors = makeDescriptors(entries)
+        guard !newDescriptors.isEmpty else { return false }
+        var curEntry: QueueEntry?
+        let store = cur.playbackStoreID
+        if cur.persistentID != 0 {
+            curEntry = QueueEntry(id: String(cur.persistentID), title: cur.title ?? "현재 곡", artist: cur.artist)
+            player.prepend(MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [cur])))
+        } else if !store.isEmpty, store != "0" {
+            curEntry = QueueEntry(id: Self.storePrefix + store, title: cur.title ?? "현재 곡", artist: cur.artist, storeID: store)
+            player.prepend(MPMusicPlayerStoreQueueDescriptor(storeIDs: [store]))
+        }
+        for d in newDescriptors.reversed() { player.prepend(d) }   // 지금 곡 바로 뒤에 넣으므로 뒤쪽부터
+        managedQueue = entries + (curEntry.map { [$0] } ?? [])      // 앞부분만 알 수 있다
+        lastNow = nil
+        AppLog.shared.add("대기열", "끼워 넣어 재생 — 새 \(entries.count)곡 + 듣던 곡 유지 (기존 대기열 순서는 모름)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            self.player.skipToNextItem()
+            self.player.play()
+            self.onPlaybackStarted?()
+        }
+        return true
     }
 
     /// 직전에 '이전 곡'으로 거슬러 올라간 시각(연달아 누를 때 현재 재생 위치가 아직 갱신되지 않은 것을 감안하려고)
