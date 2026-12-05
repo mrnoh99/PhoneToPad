@@ -644,6 +644,15 @@ final class AppModel: ObservableObject {
         playLibrary(PlayLibraryRequest(category: .songLibrary, queue: [queueEntry(item)], keepQueue: true))
     }
 
+    /// 재생한 곡 목록의 index 번째 곡부터 가장 최근 곡까지를 대기열 맨 앞에 넣어 다시 재생한다.
+    /// 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다. 옮겨진 곡들은 재생한 곡 목록에서 빠진다.
+    func playFromHistory(at index: Int) {
+        guard index >= 0, index < appQueueHistory.count else { return }
+        let entries = Array(appQueueHistory[index...])
+        appQueueHistory = Array(appQueueHistory[..<index])   // 화면은 먼저 바꾸고 아이패드가 확정한다
+        playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true, trimHistoryFrom: index))
+    }
+
     /// 목록 곡 → 대기열 항목
     func queueEntry(_ item: LibraryItem) -> QueueEntry {
         QueueEntry(id: item.id, title: item.title, artist: item.artistName, storeID: item.storeID)

@@ -846,6 +846,10 @@ final class MusicLibraryProvider {
         if let entries = request.queue, !entries.isEmpty {
             if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
             lastPlayedPlaylistID = nil
+            // 재생한 곡 목록에서 '여기부터 재생': 대기열 맨 앞으로 옮겨지는 곡들을 재생한 곡 목록에서 뺀다(다시 들으면 또 쌓인다)
+            if let from = request.trimHistoryFrom, let first = entries.first {
+                history = QueueLogic.trimmingHistory(history, from: from, firstID: first.id)
+            }
             var finalEntries = entries
             if request.keepQueue == true, let cur = player.nowPlayingItem {
                 let store = cur.playbackStoreID

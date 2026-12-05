@@ -36,7 +36,7 @@ struct QueueView: View {
     }
 
     /// 이미 재생한 곡 행: ☆ · 앨범아트 · 제목/아티스트 · ⋯ (흐리게). 탭하면 그 곡을 지금 재생한다.
-    @ViewBuilder private func historyRow(_ e: QueueEntry) -> some View {
+    @ViewBuilder private func historyRow(_ e: QueueEntry, index: Int) -> some View {
         let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist, storeID: e.storeID)
         HStack(spacing: 0) {
             FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
@@ -48,7 +48,8 @@ struct QueueView: View {
                     .opacity(0.6)
             }
             .buttonStyle(.plain)
-            TrackMenu(app: app, item: song, onPlayFromHere: { app.playEntries([e]) })
+            // 여기부터 재생: 이 곡부터 가장 최근에 들은 곡까지를 대기열 맨 앞에 넣는다
+            TrackMenu(app: app, item: song, onPlayFromHere: { app.playFromHistory(at: index) })
         }
     }
 
@@ -125,7 +126,7 @@ struct QueueView: View {
                         if !app.appQueueHistory.isEmpty {
                             Section {
                                 ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { index, e in
-                                    historyRow(e).id("h-\(index)")
+                                    historyRow(e, index: index).id("h-\(index)")
                                 }
                             } header: {
                                 Text("재생한 곡 (\(app.appQueueHistory.count)곡)")

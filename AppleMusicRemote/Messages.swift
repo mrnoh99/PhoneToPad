@@ -242,6 +242,8 @@ struct PlayLibraryRequest: Codable, Equatable {
     var queue: [QueueEntry]? = nil
     /// true 면 queue 의 곡들을 맨 앞에 넣고, 지금 곡 뒤에 있던 기존 대기열은 그 뒤에 그대로 이어 붙인다(대기열을 지우지 않는다)
     var keepQueue: Bool? = nil
+    /// 재생한 곡 목록의 이 번호부터를 다시 재생하는 요청이면 그 번호. 대기열 맨 앞으로 옮겨진 곡들을 재생한 곡 목록에서 뺀다.
+    var trimHistoryFrom: Int? = nil
     /// 리모컨의 '내 순서'. 지정하면 컬렉션 곡을 이 ID 순서로 큐에 넣는다(없는 곡은 원래 순서로 뒤에).
     var orderedIDs: [String]? = nil
     /// 전체 곡(songLibrary) 재생 시 화면에서 고른 정렬 — 이 순서로 큐를 만든다. nil 이면 제목순.

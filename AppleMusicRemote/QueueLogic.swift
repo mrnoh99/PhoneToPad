@@ -89,6 +89,13 @@ enum QueueLogic {
         return SteppedBack(entries: [previous] + rest, history: Array(history.dropLast()))
     }
 
+    /// 재생한 곡 목록에서 index 번째부터를 다시 재생하려고 대기열 맨 앞으로 옮길 때 남는 목록.
+    /// 요청을 만든 화면의 목록과 플레이어의 목록이 어긋났을 수 있어, 그 번호의 곡이 firstID 와 같을 때만 자른다(아니면 그대로).
+    static func trimmingHistory(_ history: [QueueEntry], from index: Int, firstID: String) -> [QueueEntry] {
+        guard index >= 0, index < history.count, history[index].id == firstID else { return history }
+        return Array(history[..<index])
+    }
+
     /// 곡 탭 재생(keepQueue): 새 곡들을 맨 앞에 넣고, 기존 대기열은 한 칸씩 뒤로 민다.
     /// 듣던 곡은 끝나지 않았으므로 새 곡 바로 다음에 다시 이어지게 유지한다(지금 곡부터 끝까지가 그대로 뒤따른다).
     /// 지금 곡을 대기열에서 못 찾으면 새 곡들만.

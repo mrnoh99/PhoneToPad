@@ -171,4 +171,29 @@ final class QueueFlowTests: XCTestCase {
         XCTAssertEqual(PlaylistNaming.sanitized("   ", fallback: "기본"), "기본")
         XCTAssertEqual(PlaylistNaming.sanitized(String(repeating: "가", count: 200), fallback: "기본").count, PlaylistNaming.maxLength)
     }
+
+    // MARK: 재생한 곡에서 '여기부터 재생'
+
+    func testReplayFromHistoryMovesThoseSongsToTheFrontOfTheQueue() {
+        // 재생한 곡 [A, B, C], 지금 X(끝나지 않음), 대기열 [X, D]
+        let history = [e("A"), e("B"), e("C")]
+        let queue = [e("X"), e("D")]
+        // 재생한 곡 B 에서 '여기부터 재생' → B, C 가 대기열 맨 앞으로, 듣던 X 와 D 는 그 뒤로 밀린다
+        let moved = Array(history[1...])
+        let newQueue = QueueLogic.keepingQueue(new: moved, existing: queue, cur: cur("X"))
+        XCTAssertEqual(ids(newQueue), ["B", "C", "X", "D"])
+        // 재생한 곡 목록에서는 B, C 가 빠진다
+        XCTAssertEqual(ids(QueueLogic.trimmingHistory(history, from: 1, firstID: "B")), ["A"])
+    }
+
+    func testTrimmingHistoryIgnoresMismatchedRequests() {
+        let history = [e("A"), e("B"), e("C")]
+        // 화면과 플레이어의 목록이 어긋나(번호의 곡이 다름) 있으면 자르지 않는다
+        XCTAssertEqual(ids(QueueLogic.trimmingHistory(history, from: 1, firstID: "zz")), ["A", "B", "C"])
+        // 범위를 벗어난 번호도 그대로
+        XCTAssertEqual(ids(QueueLogic.trimmingHistory(history, from: 9, firstID: "A")), ["A", "B", "C"])
+        XCTAssertEqual(ids(QueueLogic.trimmingHistory(history, from: -1, firstID: "A")), ["A", "B", "C"])
+        // 맨 앞 곡부터면 목록이 비는 것이 맞다
+        XCTAssertEqual(ids(QueueLogic.trimmingHistory(history, from: 0, firstID: "A")), [])
+    }
 }
