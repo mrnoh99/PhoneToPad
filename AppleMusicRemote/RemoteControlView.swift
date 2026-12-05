@@ -200,6 +200,9 @@ struct RemoteControlView: View {
                 .buttonStyle(.plain)
                 .disabled(!net.isConnected)
                 .accessibilityLabel(loved ? "즐겨찾기 해제" : "즐겨찾기에 추가")
+            } else if app.activeEngine == .files, let t = app.fw.currentTrack.flatMap(FWMapping.queueTrack(from:)) {
+                // 외장하드(파일) 재생 중: FWPlayer 의 즐겨찾기 — 해제도 된다
+                FilesNowPlayingStar(fw: app.fw, track: t)
             }
             Menu {
                 Button { app.toggleRemoteShuffle() } label: {

@@ -52,6 +52,8 @@ final class FWPlayerClient: ObservableObject {
     /// 곡별 앨범아트(JPEG). 플레이어가 상태와 따로 보내 준다.
     @Published private(set) var artworkByTrack: [String: Data] = [:]
     @Published private(set) var catalogByTrack: [String: FWRemoteCatalogInfo] = [:]
+    /// 방금 누른 즐겨찾기(소스+경로 → 켬/끔). FWPlayer 가 목록을 새로 보내 주면 그 값으로 대신한다.
+    @Published private(set) var favoriteOverrides: [String: Bool] = [:]
 
     var isConnected: Bool { status == .connected }
     var isPlaying: Bool { state?.isPlaying ?? false }
@@ -412,6 +414,7 @@ final class FWPlayerClient: ObservableObject {
         listings = [:]
         artworkByTrack = [:]
         catalogByTrack = [:]
+        favoriteOverrides = [:]
     }
 
     // MARK: - PIN
@@ -470,6 +473,7 @@ final class FWPlayerClient: ObservableObject {
         case .library(let lib):
             guard status == .connected else { return }
             library = lib
+            favoriteOverrides = [:]
         case .listing(let listing):
             guard status == .connected else { return }
             listings[Self.key(listing.sourceID, listing.path)] = listing
@@ -528,6 +532,22 @@ final class FWPlayerClient: ObservableObject {
     func moveQueue(from indices: [Int], to destination: Int) { send(.moveQueue(from: indices, to: destination)) }
     func clearQueue() { send(.clearQueue) }
     func playIndex(_ index: Int) { send(.playIndex(index: index)) }
+
+    // MARK: - 즐겨찾기(FWPlayer 의 Favorites 플레이리스트)
+
+    /// 곡이 FWPlayer 의 즐겨찾기(Favorites 플레이리스트)에 있는지. 방금 바꾼 값이 있으면 그것을 따른다.
+    func isFavorite(_ track: FWRemoteQueueTrack) -> Bool {
+        if let value = favoriteOverrides[Self.key(track.sourceID, track.path)] { return value }
+        guard let favorites = library?.playlists.first(where: { $0.id == fwFavoritesPlaylistID }) else { return false }
+        return favorites.tracks.contains { $0.sourceID == track.sourceID && $0.path == track.path }
+    }
+
+    /// 즐겨찾기 켜고 끄기(FWPlayer 는 Apple Music 과 달리 해제도 된다). 화면은 먼저 바꾸고 목록을 다시 받아 확정한다.
+    func toggleFavorite(_ track: FWRemoteQueueTrack) {
+        favoriteOverrides[Self.key(track.sourceID, track.path)] = !isFavorite(track)
+        send(.toggleFavorite(track: track))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
 
     func listing(sourceID: String, path: String) -> FWRemoteListing? {
         listings[Self.key(sourceID, path)]
