@@ -911,13 +911,13 @@ struct TrackList: View {
                         // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button {
-                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
+                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: true)
                             } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                 .tint(.blue)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button {
-                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
+                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false)
                             } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                 .tint(.orange)
                         }
@@ -1238,7 +1238,7 @@ private struct FullAlbumInlineList: View {
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             if let item {
                                 Button {
-                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
+                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: true)
                                 } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                     .tint(.blue)
                             }
@@ -1246,7 +1246,7 @@ private struct FullAlbumInlineList: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if let item {
                                 Button {
-                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
+                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false)
                                 } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                     .tint(.orange)
                             }

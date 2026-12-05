@@ -242,17 +242,17 @@ extension AppModel {
     }
 
     /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
-    func enqueue(itemID: String, title: String?, artist: String? = nil, next: Bool) {
-        let req = EnqueueRequest(itemID: itemID, title: title, artist: artist)
+    func enqueue(itemID: String, title: String?, artist: String? = nil, storeID: String? = nil, next: Bool) {
+        let req = EnqueueRequest(itemID: itemID, title: title, artist: artist, storeID: storeID)
         multipeer.send(Packet(command: CommandMessage(command: next ? .enqueueNext : .enqueueLater,
                                                       enqueue: req)))
     }
 
     /// 리모컨: 곡을 플레이리스트에 추가. 결과 토스트는 ack 로.
-    func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?) {
+    func addToPlaylist(itemID: String, playlistID: String, songTitle: String?, playlistTitle: String?, storeID: String? = nil) {
         lastAddedPlaylistID = playlistID
         let req = AddToPlaylistRequest(itemID: itemID, playlistID: playlistID,
-                                       songTitle: songTitle, playlistTitle: playlistTitle)
+                                       songTitle: songTitle, playlistTitle: playlistTitle, storeID: storeID)
         multipeer.send(Packet(command: CommandMessage(command: .addToPlaylist, addToPlaylist: req)))
     }
 

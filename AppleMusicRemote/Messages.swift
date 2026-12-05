@@ -91,6 +91,8 @@ struct QueueEntry: Codable, Equatable, Identifiable {
     var id: String               // LibraryItem.id
     var title: String
     var artist: String? = nil
+    /// Apple Music 곡 ID — 아이패드 보관함에서 곡 번호로 못 찾을 때(플레이리스트에만 있는 곡) 스트리밍으로 대신 재생한다
+    var storeID: String? = nil
 }
 
 /// 플레이어 → 리모컨: 앱이 관리하는 재생 대기열.
@@ -113,6 +115,8 @@ struct AddToPlaylistRequest: Codable, Equatable {
     var playlistID: String   // 대상 플레이리스트 persistentID
     var songTitle: String? = nil      // ack 토스트 표시용
     var playlistTitle: String? = nil
+    /// 보관함에서 곡 번호로 못 찾을 때 대신 쓸 Apple Music 곡 ID(선택)
+    var storeID: String? = nil
 }
 
 /// 리모컨 → 플레이어: 현재 재생 큐에 한 곡을 추가(다음/맨뒤).
@@ -121,6 +125,8 @@ struct EnqueueRequest: Codable, Equatable {
     var itemID: String
     var title: String? = nil   // 확인 토스트·대기열 표시용(선택)
     var artist: String? = nil
+    /// 보관함에서 곡 번호로 못 찾을 때 대신 쓸 Apple Music 곡 ID(선택)
+    var storeID: String? = nil
 }
 
 // MARK: - 음악 라이브러리 목록 (리모컨 ↔ 플레이어)

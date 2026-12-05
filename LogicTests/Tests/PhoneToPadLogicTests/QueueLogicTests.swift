@@ -97,4 +97,15 @@ final class QueueLogicTests: XCTestCase {
         XCTAssertEqual(QueueLogic.inserting(e("77"), into: q, next: true, cur: unknown, seed: nil).map(\.id),
                        ["store:1", "store:2", "store:3", "77"])
     }
+
+    func testQueueEntryDecodesWithoutStoreIDForOlderBuilds() throws {
+        // 곡 ID(storeID) 필드가 없는 예전 빌드의 대기열 항목도 읽혀야 한다(두 기기 빌드가 달라도 호환)
+        let old = Data(#"{"id":"123","title":"곡","artist":"가수"}"#.utf8)
+        let e = try JSONDecoder().decode(QueueEntry.self, from: old)
+        XCTAssertEqual(e.id, "123")
+        XCTAssertNil(e.storeID)
+        let withID = QueueEntry(id: "123", title: "곡", artist: nil, storeID: "999")
+        let round = try JSONDecoder().decode(QueueEntry.self, from: JSONEncoder().encode(withID))
+        XCTAssertEqual(round.storeID, "999")
+    }
 }

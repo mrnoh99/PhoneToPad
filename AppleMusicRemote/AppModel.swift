@@ -615,7 +615,7 @@ final class AppModel: ObservableObject {
 
     /// 목록 곡 → 대기열 항목
     func queueEntry(_ item: LibraryItem) -> QueueEntry {
-        QueueEntry(id: item.id, title: item.title, artist: item.artistName)
+        QueueEntry(id: item.id, title: item.title, artist: item.artistName, storeID: item.storeID)
     }
 
     func playLibrary(_ request: PlayLibraryRequest, showNowPlaying: Bool = true) {
@@ -696,9 +696,9 @@ final class AppModel: ObservableObject {
         case .enqueueNext, .enqueueLater:
             guard let e = cmd.enqueue else { return }
             let ok = library.enqueue(itemID: e.itemID, next: cmd.command == .enqueueNext,
-                                     title: e.title, artist: e.artist)
+                                     title: e.title, artist: e.artist, storeID: e.storeID)
             multipeer.send(Packet(ack: AckMessage(command: cmd.command, ok: ok,
-                                                  message: ok ? nil : "아이패드에서 곡을 찾지 못했거나 권한이 없습니다.",
+                                                  message: ok ? nil : "이 곡을 아이패드에서 찾지 못했습니다(보관함에 없고 목록 정보도 없음). 목록을 새로고침한 뒤 다시 시도해 보세요.",
                                                   title: e.title)))
         case .requestThumbs:
             guard let ids = cmd.thumbIDs, !ids.isEmpty else { return }
@@ -737,7 +737,7 @@ final class AppModel: ObservableObject {
         case .addToPlaylist:
             if let a = cmd.addToPlaylist {
                 let label = [a.songTitle, a.playlistTitle].compactMap { $0 }.joined(separator: " → ")
-                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID) { [weak self] ok in
+                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID, storeID: a.storeID) { [weak self] ok in
                     self?.multipeer.send(Packet(ack: AckMessage(
                         command: .addToPlaylist, ok: ok,
                         message: ok ? nil : "플레이리스트(스마트/구독 목록 등)에는 추가할 수 없을 수 있습니다.",

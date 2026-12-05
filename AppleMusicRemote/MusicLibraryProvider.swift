@@ -325,7 +325,31 @@ final class MusicLibraryProvider {
     }
 
     /// 플레이리스트/앨범의 수록곡 (라이브러리)
+    /// 목록으로 보낸 곡들(곡 번호 → 곡). 플레이리스트에만 있고 보관함에는 없는 곡은 전체 곡 질의로 찾을 수 없어서 따로 기억한다.
+    private var knownItems: [UInt64: MPMediaItem] = [:]
+    private let knownItemsLock = NSLock()
+
+    private func remember(_ items: [MPMediaItem]) {
+        knownItemsLock.lock(); defer { knownItemsLock.unlock() }
+        for item in items { knownItems[item.persistentID] = item }
+    }
+
+    /// 곡 번호로 곡을 찾는다: 보관함 전체 곡에서, 없으면 목록으로 보낸 곡에서.
+    private func resolveSong(_ pid: UInt64) -> MPMediaItem? {
+        let q = MPMediaQuery.songs()
+        q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+        if let item = q.items?.first { return item }
+        knownItemsLock.lock(); defer { knownItemsLock.unlock() }
+        return knownItems[pid]
+    }
+
     private func collectionItems(category: LibraryCategory, id: String) -> [MPMediaItem]? {
+        let items = collectionItemsUnremembered(category: category, id: id)
+        if category == .playlists, let items { remember(items) }   // 플레이리스트 곡만 따로 기억하면 충분하다(나머지는 보관함 곡)
+        return items
+    }
+
+    private func collectionItemsUnremembered(category: LibraryCategory, id: String) -> [MPMediaItem]? {
         if category == .songLibrary { return sortedLibrarySongs() }   // id 는 "all"
         guard let pid = UInt64(id) else { return nil }
         switch category {
@@ -940,7 +964,7 @@ final class MusicLibraryProvider {
     }
 
     /// 현재 재생 큐에 한 곡을 추가한다. next == true 면 다음 곡(맨 앞), false 면 맨 뒤.
-    func enqueue(itemID: String, next: Bool, title: String? = nil, artist: String? = nil) -> Bool {
+    func enqueue(itemID: String, next: Bool, title: String? = nil, artist: String? = nil, storeID: String? = nil) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
         let descriptor: MPMusicPlayerQueueDescriptor
         var entry = QueueEntry(id: itemID, title: title ?? "곡", artist: artist)
@@ -948,12 +972,17 @@ final class MusicLibraryProvider {
             // 스트리밍(카탈로그) 곡
             descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [String(itemID.dropFirst(Self.storePrefix.count))])
         } else if let pid = UInt64(itemID) {
-            // 라이브러리 곡: persistentID 로 찾는다
-            let q = MPMediaQuery.songs()
-            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
-            guard let item = q.items?.first else { return false }
-            entry = QueueEntry(id: itemID, title: item.title ?? entry.title, artist: item.artist ?? artist)
-            descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [item]))
+            // 라이브러리 곡: 곡 번호로 찾는다(보관함 전체 → 목록으로 보낸 곡 순). 둘 다 없으면 곡 ID 가 있을 때 스트리밍으로 대신한다.
+            if let item = resolveSong(pid) {
+                entry = QueueEntry(id: itemID, title: item.title ?? entry.title, artist: item.artist ?? artist)
+                descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [item]))
+            } else if let sid = storeID, !sid.isEmpty, sid != "0" {
+                entry = QueueEntry(id: Self.storePrefix + sid, title: entry.title, artist: artist, storeID: sid)
+                descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [sid])
+            } else {
+                AppLog.shared.add("대기열", "곡을 찾지 못함 — 번호 \(itemID), 곡 ID 없음")
+                return false
+            }
         } else {
             // 접두사 없는 store ID 로 간주
             descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: [itemID])
@@ -1049,12 +1078,15 @@ final class MusicLibraryProvider {
                 storeIDs.append(String(e.id.dropFirst(Self.storePrefix.count)))
             } else if let pid = UInt64(e.id) {
                 var found: MPMediaItem? = byID?[pid]
-                if byID == nil {
-                    let q = MPMediaQuery.songs()
-                    q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
-                    found = q.items?.first
+                if found == nil { found = resolveSong(pid) }
+                guard let item = found else {
+                    // 보관함·목록 어디에도 없으면 곡 ID 로 스트리밍 재생한다(없으면 건너뜀)
+                    if let sid = e.storeID, !sid.isEmpty, sid != "0" {
+                        if !libItems.isEmpty { flush() }
+                        storeIDs.append(sid)
+                    }
+                    continue
                 }
-                guard let item = found else { continue }
                 if !storeIDs.isEmpty { flush() }
                 libItems.append(item)
             }
@@ -1077,7 +1109,7 @@ final class MusicLibraryProvider {
     }
 
     /// 곡을 사용자 플레이리스트에 추가한다.
-    func addToPlaylist(itemID: String, playlistID: String, completion: @escaping (Bool) -> Void) {
+    func addToPlaylist(itemID: String, playlistID: String, storeID: String? = nil, completion: @escaping (Bool) -> Void) {
         guard MPMediaLibrary.authorizationStatus() == .authorized,
               let plPID = UInt64(playlistID), let pl = playlist(id: plPID) else {
             completion(false); return
@@ -1089,11 +1121,17 @@ final class MusicLibraryProvider {
                 DispatchQueue.main.async { completion(error == nil) }
             }
         } else if let pid = UInt64(itemID) {
-            let q = MPMediaQuery.songs()
-            q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
-            guard let item = q.items?.first else { completion(false); return }
-            pl.add([item]) { error in
-                DispatchQueue.main.async { completion(error == nil) }
+            if let item = resolveSong(pid) {
+                pl.add([item]) { error in
+                    DispatchQueue.main.async { completion(error == nil) }
+                }
+            } else if let sid = storeID, !sid.isEmpty, sid != "0" {
+                // 보관함에 없는 곡: Apple Music 곡 ID 로 추가
+                pl.addItem(withProductID: sid) { error in
+                    DispatchQueue.main.async { completion(error == nil) }
+                }
+            } else {
+                completion(false)
             }
         } else {
             completion(false)

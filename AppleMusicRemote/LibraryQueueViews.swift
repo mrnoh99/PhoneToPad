@@ -306,10 +306,10 @@ struct TrackActions: View {
             } label: { Label("여기부터 재생", systemImage: "play.circle") }
         }
         Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: true)
         } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false)
         } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
 
@@ -385,7 +385,8 @@ struct PlaylistPickerSheet: View {
                     List(playlists) { pl in
                         Button {
                             app.addToPlaylist(itemID: song.id, playlistID: pl.id,
-                                              songTitle: song.title, playlistTitle: pl.title)
+                                              songTitle: song.title, playlistTitle: pl.title,
+                                              storeID: song.storeID)
                             dismiss()
                         } label: {
                             LibraryRow(title: pl.title, subtitle: pl.subtitle,
