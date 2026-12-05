@@ -217,6 +217,9 @@ struct PlayLibraryRequest: Codable, Equatable {
     var shuffle: Bool? = nil     // true 셔플 켬 / false 셔플 끔 / nil 그대로
     /// 임의의 카탈로그 store ID 목록(플레이리스트 등)을 그대로 큐로 재생. itemID 가 있으면 그 곡부터.
     var storeIDs: [String]? = nil
+    /// storeIDs 와 같은 순서의 곡 제목, 그리고 아티스트 — 아이패드의 재생 대기열 목록에 이름을 표시하기 위해(선택)
+    var storeTitles: [String]? = nil
+    var storeArtist: String? = nil
     /// 리모컨의 '내 순서'. 지정하면 컬렉션 곡을 이 ID 순서로 큐에 넣는다(없는 곡은 원래 순서로 뒤에).
     var orderedIDs: [String]? = nil
     /// 전체 곡(songLibrary) 재생 시 화면에서 고른 정렬 — 이 순서로 큐를 만든다. nil 이면 제목순.
@@ -239,6 +242,12 @@ struct LibraryItem: Codable, Equatable, Identifiable, Hashable {
     var storeID: String? = nil   // Apple Music 카탈로그 곡 ID (즐겨찾기용, 라이브러리 곡이 스트리밍 곡일 때)
 
     /// 즐겨찾기에 쓸 카탈로그 곡 ID: 라이브러리 곡이면 storeID, 카탈로그 곡("store:ID")이면 그 ID
+    /// 부제("아티스트 · 앨범")에서 아티스트 부분
+    var artistName: String? {
+        guard let s = subtitle?.components(separatedBy: " · ").first, !s.isEmpty else { return nil }
+        return s
+    }
+
     var favoriteStoreID: String? {
         if let storeID, !storeID.isEmpty { return storeID }
         if id.hasPrefix("store:") { return String(id.dropFirst("store:".count)) }

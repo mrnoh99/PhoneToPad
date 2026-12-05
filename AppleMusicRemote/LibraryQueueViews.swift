@@ -224,10 +224,10 @@ struct TrackActions: View {
 
     var body: some View {
         Button {
-            app.enqueue(itemID: item.id, title: item.title, next: true)
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
         } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button {
-            app.enqueue(itemID: item.id, title: item.title, next: false)
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
         } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
 
         Divider()

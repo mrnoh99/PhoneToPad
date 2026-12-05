@@ -669,6 +669,16 @@ private struct CurrentAlbumView: View {
                                      showsArt: true,
                                      artJPEG: headerArtJPEG,
                                      onTapArt: { showArt = true }) { shuffle in
+                        // 전체 앨범을 보고 있으면 보관함에 없는 곡까지 앨범 전곡을 대기열로 만든다
+                        if showFull, let full = fullAlbum?.tracks, full.contains(where: { $0.storeID != nil }) {
+                            let tracks = full.filter { $0.storeID != nil }
+                            app.playLibrary(PlayLibraryRequest(category: .albums,
+                                                               shuffle: shuffle,
+                                                               storeIDs: tracks.compactMap { $0.storeID },
+                                                               storeTitles: tracks.map { $0.title },
+                                                               storeArtist: target?.artist ?? list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist))
+                            return
+                        }
                         guard let collectionID else { return }
                         app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle))
                     }
@@ -701,6 +711,7 @@ private struct CurrentAlbumView: View {
                                             currentTitle: np?.title ?? "", accent: app.accent,
                                             canPlay: net.isConnected && fullAlbum?.albumStoreID != nil,
                                             inLibrary: inLibraryFlags,
+                                            artist: target?.artist ?? list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist,
                                             onPlay: playFullAlbumTrack)
                     } else {
                         LibraryLoadState(app: app, net: net, request: request) { list in
@@ -812,11 +823,14 @@ private struct CurrentAlbumView: View {
     /// 전체 앨범 리스트에서 곡 탭 → 앨범 전곡을 store 큐로 넣고 고른 곡부터 재생(앨범 화면 유지).
     private func playFullAlbumTrack(_ track: CatalogArtworkFetcher.AlbumTrack) {
         guard net.isConnected, let trackID = track.storeID else { return }
-        let storeIDs = (fullAlbum?.tracks ?? []).compactMap { $0.storeID }
-        guard !storeIDs.isEmpty else { return }
+        let tracks = (fullAlbum?.tracks ?? []).filter { $0.storeID != nil }
+        guard !tracks.isEmpty else { return }
+        let list = app.libraryLists[request]
         app.playLibrary(PlayLibraryRequest(category: .albums,
                                            itemID: "store:\(trackID)",
-                                           storeIDs: storeIDs))
+                                           storeIDs: tracks.compactMap { $0.storeID },
+                                           storeTitles: tracks.map { $0.title },
+                                           storeArtist: target?.artist ?? list?.collectionSubtitle ?? app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist))
     }
 }
 
@@ -895,13 +909,13 @@ struct TrackList: View {
                         // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button {
-                                app.enqueue(itemID: item.id, title: item.title, next: true)
+                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
                             } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                 .tint(.blue)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button {
-                                app.enqueue(itemID: item.id, title: item.title, next: false)
+                                app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
                             } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                 .tint(.orange)
                         }
@@ -1155,6 +1169,8 @@ private struct FullAlbumInlineList: View {
     var canPlay: Bool = false
     /// 곡마다 보관함에 있는지 (알 수 없으면 nil). 없는 곡은 클라우드 아이콘으로 표시한다.
     var inLibrary: [Bool]? = nil
+    /// 이 앨범의 아티스트(곡 항목에 실어 '다음에 재생' 대기열에 이름이 표시되게)
+    var artist: String? = nil
     var onPlay: (CatalogArtworkFetcher.AlbumTrack) -> Void = { _ in }
     /// 길게 누르기 메뉴의 "플레이리스트에 추가"로 고른 곡
     @State private var pickerSong: LibraryItem?
@@ -1173,7 +1189,7 @@ private struct FullAlbumInlineList: View {
                         let cur = tr.title.lowercased() == currentTitle.lowercased()
                         let playable = canPlay && tr.storeID != nil
                         // 카탈로그 곡은 store ID 로 대기열 추가·플레이리스트 추가를 한다(보관함 곡 목록과 같은 동작)
-                        let item = tr.storeID.map { LibraryItem(id: "store:" + $0, title: tr.title) }
+                        let item = tr.storeID.map { LibraryItem(id: "store:" + $0, title: tr.title, subtitle: artist) }
                         HStack(spacing: 0) {
                         // 맨 앞: 즐겨찾기 켜짐/꺼짐 (눌러서 토글). 곡 ID 가 없으면 자리만 둔다
                         if let item {
@@ -1213,7 +1229,7 @@ private struct FullAlbumInlineList: View {
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             if let item {
                                 Button {
-                                    app.enqueue(itemID: item.id, title: item.title, next: true)
+                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
                                 } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                     .tint(.blue)
                             }
@@ -1221,7 +1237,7 @@ private struct FullAlbumInlineList: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if let item {
                                 Button {
-                                    app.enqueue(itemID: item.id, title: item.title, next: false)
+                                    app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
                                 } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                     .tint(.orange)
                             }

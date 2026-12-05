@@ -821,7 +821,14 @@ final class MusicLibraryProvider {
         if let storeIDs = request.storeIDs, !storeIDs.isEmpty {
             if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
             lastPlayedPlaylistID = nil
-            managedQueue = []
+            // 대기열 화면에 곡을 보여 주려고 기록한다(제목이 함께 왔을 때만. 없으면 예전처럼 비움)
+            if let titles = request.storeTitles, titles.count == storeIDs.count {
+                managedQueue = zip(storeIDs, titles).map {
+                    QueueEntry(id: Self.storePrefix + $0.0, title: $0.1, artist: request.storeArtist)
+                }
+            } else {
+                managedQueue = []
+            }
             let target = request.itemID.map { id in
                 id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : id
             }
