@@ -79,12 +79,14 @@ enum FavoriteService {
             return request
         }
 
+        // 평점 API 는 성공해도 '좋아하는 음악'(별)에 반영되지 않는 것이 기기 로그로 확인됐다.
+        // 별은 즐겨찾기 API 로 넣고 뺀다. 평점은 즐겨찾기 API 가 실패했을 때의 대체 수단 / 해제 때의 보조 수단이다.
         if loved {
-            if let r = ratingRequest() { await attempt("평점 API 추가", r) }
-            if !succeeded, let r = favoritesRequest() { await attempt("즐겨찾기 API 추가", r) }
+            if let r = favoritesRequest() { await attempt("즐겨찾기 API 추가", r) }
+            if !succeeded, let r = ratingRequest() { await attempt("평점 API 추가(대체)", r) }
         } else {
-            if let r = ratingRequest() { await attempt("평점 API 해제", r) }
             if let r = favoritesRequest() { await attempt("즐겨찾기 API 해제", r) }
+            if let r = ratingRequest() { await attempt("평점 API 해제", r) }
         }
 
         if !succeeded { throw Failure.all(errors.joined(separator: " / ")) }
