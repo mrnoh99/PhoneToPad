@@ -810,6 +810,12 @@ final class AppModel: ObservableObject {
         r.repeatMode = Self.repeatCode(sp.repeatMode)
         r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
         r.sourceApp = musicSource.rawValue   // 리모컨 외형 테마 전환용(Music/Classical)
+        // 곡을 불러오는 동안의 임시 제목: 카탈로그 정보·앨범아트를 만들거나 고정하지 않고, 직전 곡의 앨범아트를 유지한다
+        if PlaceholderTitle.isPlaceholder(msg.title) {
+            r.catalog = nil
+            r.artworkJPEG = lastRealArtwork
+            return r
+        }
         r.catalog = catalogByTrack.value(for: trackKey(msg))   // 카탈로그 정보가 캐시돼 있으면 함께 실어 보냄
 
         // 앨범아트 안정화: 곡별로 처음 확보한 아트를 고정해, 모든 메시지에 동일하게 싣는다(깜빡임 방지)
@@ -818,8 +824,12 @@ final class AppModel: ObservableObject {
             artworkByTrack.set(art, for: key)
         }
         if let cached = artworkByTrack.value(for: key) { r.artworkJPEG = cached }
+        if let art = r.artworkJPEG, !art.isEmpty { lastRealArtwork = art }
         return r
     }
+
+    /// 임시 제목 동안 보여 줄 직전 곡의 앨범아트
+    private var lastRealArtwork: Data?
 
     /// 아이패드의 현재 오디오 출력 경로 + 샘플레이트.
     /// 주의: Music 앱은 별도 프로세스라, 여기서 읽는 sampleRate 는 이 앱 오디오 세션 기준의 하드웨어 값이다.
@@ -891,6 +901,8 @@ final class AppModel: ObservableObject {
         guard role == .player else { return }
         let title = msg.title, artist = msg.artist, album = msg.album
         guard !title.isEmpty, title != "재생 중인 곡 없음" else { return }
+        // 곡을 불러오는 동안의 임시 제목("로드 중…")으로 검색하면 엉뚱한 앨범(Lorde 등)이 걸린다
+        guard !PlaceholderTitle.isPlaceholder(title) else { return }
         let k = trackKey(msg)
         // 이미 카탈로그 정보가 있고 확정 아트도 있으면 다시 조회할 필요 없음
         if catalogByTrack.contains(k), artworkByTrack.contains(k) { return }

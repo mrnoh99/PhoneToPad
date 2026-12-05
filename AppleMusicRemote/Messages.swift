@@ -451,3 +451,17 @@ extension NowPlayingMessage {
         return lines
     }
 }
+
+/// 음악 플레이어가 곡을 불러오는 동안 제목 자리에 넣는 시스템 임시 문구("로드 중…", "Loading…").
+/// 이 문구로 카탈로그를 검색하거나 앨범아트를 고정하면 엉뚱한 앨범(예: Lorde)이 걸리므로 구별해서 건너뛴다.
+enum PlaceholderTitle {
+    private static let names: Set<String> = ["로드 중", "로딩 중", "불러오는 중", "loading", "chargement", "wird geladen", "carregando", "cargando", "caricamento"]
+
+    static func isPlaceholder(_ title: String) -> Bool {
+        let t = title.lowercased()
+            .replacingOccurrences(of: "…", with: "")
+            .replacingOccurrences(of: "...", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return names.contains(t)
+    }
+}

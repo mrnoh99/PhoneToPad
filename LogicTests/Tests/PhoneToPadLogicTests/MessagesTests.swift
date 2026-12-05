@@ -170,4 +170,15 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(LibraryRequest.homeRecent, LibraryRequest.browse(.albumLibrary, sort: .recent, limit: 20))
         XCTAssertEqual(try roundTrip(LibraryRequest.homeRecent), LibraryRequest.homeRecent)
     }
+
+    func testPlaceholderTitleDetection() {
+        // 시스템이 곡을 불러오는 동안 넣는 임시 제목은 카탈로그 검색·아트 고정 대상이 아니다
+        for t in ["로드 중…", "로드 중...", "Loading…", "loading", " 로드 중… "] {
+            XCTAssertTrue(PlaceholderTitle.isPlaceholder(t), t)
+        }
+        // 실제 곡 제목은 해당하지 않는다(가수 Lorde 의 곡 등 포함)
+        for t in ["Royals", "Lorde", "Loading Zone", "로드", "로드 투 헬"] {
+            XCTAssertFalse(PlaceholderTitle.isPlaceholder(t), t)
+        }
+    }
 }
