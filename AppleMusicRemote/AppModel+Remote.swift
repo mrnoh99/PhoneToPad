@@ -137,8 +137,9 @@ extension AppModel {
     func performSetFavorite(_ f: FavoriteRequest, wanted: Bool, notifyRemote: Bool) {
         Task { [weak self] in
             var failure: String?
+            var how: String?
             do {
-                try await FavoriteService.setLoved(storeID: f.storeID, loved: wanted)
+                how = try await FavoriteService.setLoved(storeID: f.storeID, loved: wanted)
             } catch {
                 var detail = ""
                 if case FavoriteService.Failure.all(let d) = error { detail = " — " + d }
@@ -159,7 +160,7 @@ extension AppModel {
                 }
                 if notifyRemote {
                     self.multipeer.send(Packet(ack: AckMessage(command: .setFavorite, ok: failure == nil,
-                                                               message: failure, title: name)))
+                                                               message: failure ?? how, title: name)))
                     self.multipeer.send(Packet(favorite: FavoriteState(storeID: f.storeID, loved: state)))
                 }
             }
@@ -276,7 +277,7 @@ extension AppModel {
         case .enqueueNext:   showToast("다음에 재생: \(name)"); Haptics.success()
         case .enqueueLater:  showToast("맨 뒤에 추가: \(name)"); Haptics.success()
         case .setFavorite:
-            AppLog.shared.add("즐겨찾기", "아이패드 확인: \(name)")
+            AppLog.shared.add("즐겨찾기", "아이패드 확인: \(name)" + (ack.message.map { " — \($0)" } ?? ""))
             showToast("⭐ " + name)
             Haptics.success()
             // '좋아하는 음악' 목록이 동기화되는 데 시간이 걸릴 수 있어 몇 초 간격으로 다시 확인한다

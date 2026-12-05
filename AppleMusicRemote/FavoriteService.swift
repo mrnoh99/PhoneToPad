@@ -37,18 +37,25 @@ enum FavoriteService {
     /// 항목은 평점 삭제로 지워지지 않을 수 있어 평소에는 쓰지 않는다.
     /// 해제는 평점 삭제와 즐겨찾기 삭제를 모두 시도한다(예전에 즐겨찾기 API 로 넣은 항목도 지우기 위해).
     /// 모든 시도가 실패했을 때만 오류를 던진다(오류에는 각 시도의 사유가 담긴다).
-    static func setLoved(storeID: String, loved: Bool) async throws {
+    /// 반환: 각 시도의 결과 요약(HTTP 상태 포함) — 리모컨 로그에도 남겨 어느 경로가 되는지 바로 볼 수 있게 한다.
+    @discardableResult
+    static func setLoved(storeID: String, loved: Bool) async throws -> String {
         try await ensureAuthorized()
         var succeeded = false
         var errors: [String] = []
+        var summary: [String] = []
 
         func attempt(_ label: String, _ request: URLRequest) async {
             do {
-                _ = try await MusicDataRequest(urlRequest: request).response()
+                let response = try await MusicDataRequest(urlRequest: request).response()
                 succeeded = true
-                AppLog.shared.add("즐겨찾기", "\(label) 성공")
+                let code = response.urlResponse.statusCode
+                let body = String(data: response.data.prefix(80), encoding: .utf8) ?? ""
+                summary.append("\(label) 성공(HTTP \(code)\(body.isEmpty ? "" : " " + body))")
+                AppLog.shared.add("즐겨찾기", "\(label) 성공 HTTP \(code) \(body)")
             } catch {
                 errors.append("\(label): " + String(String(describing: error).prefix(90)))
+                summary.append("\(label) 실패")
                 AppLog.shared.add("즐겨찾기", "\(label) 실패 — \(error)")
             }
         }
@@ -90,5 +97,6 @@ enum FavoriteService {
         }
 
         if !succeeded { throw Failure.all(errors.joined(separator: " / ")) }
+        return summary.joined(separator: ", ")
     }
 }
