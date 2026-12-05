@@ -103,7 +103,8 @@ struct QueueView: View {
                                     // Apple Music 편집 화면과 같은 구성: ☆ · 곡 · ⋯ 메뉴 · ∧∨ · ≡
                                     FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
                                     LibraryRow(title: e.title, subtitle: e.artist,
-                                               leading: e.id.hasPrefix(QueueLogic.storePrefix) ? .icon("music.note")
+                                               leading: e.id.hasPrefix(QueueLogic.storePrefix)
+                                                   ? .catalog(storeID: String(e.id.dropFirst(QueueLogic.storePrefix.count)), store: app.catalogArt)
                                                    : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note"),
                                                highlight: isCurrent(e) ? app.themeAccent : nil,
                                                playing: isCurrent(e))

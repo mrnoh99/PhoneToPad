@@ -134,6 +134,8 @@ struct LibraryRow: View {
         case thumb(id: String, store: ThumbStore, placeholder: String)
         /// Apple Music 카탈로그 곡의 앨범아트(URL)
         case remote(URL?)
+        /// 스트리밍 곡 ID 로 앨범아트를 받아 보여 준다(행이 나타날 때 요청)
+        case catalog(storeID: String, store: CatalogArtStore)
     }
 
     let title: String
@@ -194,6 +196,8 @@ struct LibraryRow: View {
             LibraryThumb(data: data)
         case .thumb(let id, let store, let placeholder):
             LazyLibraryThumb(id: id, store: store, placeholder: placeholder)
+        case .catalog(let storeID, let store):
+            CatalogThumb(storeID: storeID, store: store)
         case .remote(let url):
             AsyncImage(url: url) { phase in
                 if let img = phase.image {

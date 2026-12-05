@@ -1204,23 +1204,27 @@ private struct FullAlbumInlineList: View {
                         }
                         Button { Haptics.light(); if playable { onPlay(tr) } } label: {
                             HStack(spacing: 12) {
-                                Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
-                                    .font(.callout.monospacedDigit())
-                                    .foregroundStyle(cur ? accent : .secondary)
-                                    .frame(width: 28, alignment: .trailing)
-                                Text(tr.title)
-                                    .font(.callout.weight(cur ? .semibold : .regular))
-                                    .foregroundStyle(cur ? accent : .white)
-                                    .lineLimit(2)
+                                // 앨범아트: 같은 앨범의 곡은 아트가 같으므로 첫 곡 ID 로 한 번만 조회해 모두 쓴다
+                                CatalogThumb(storeID: tracks.first(where: { $0.storeID != nil })?.storeID ?? "", store: app.catalogArt)
+                                    .overlay {
+                                        if cur {
+                                            RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.5))
+                                                .overlay(Image(systemName: "speaker.wave.2.fill").font(.system(size: 14)).foregroundStyle(accent))
+                                        }
+                                    }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tr.title)
+                                        .font(.callout.weight(cur ? .semibold : .regular))
+                                        .foregroundStyle(cur ? accent : .white)
+                                        .lineLimit(1)
+                                    if let artist, !artist.isEmpty {
+                                        Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
                                 Spacer(minLength: 0)
                                 if let flags = inLibrary, idx < flags.count, !flags[idx] {
                                     Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
                                         .accessibilityLabel("보관함에 없는 곡")
-                                }
-                                if cur {
-                                    Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(accent)
-                                } else if playable {
-                                    Image(systemName: "play.circle").font(.system(size: 17)).foregroundStyle(.secondary)
                                 }
                             }
                             .padding(.vertical, 2)

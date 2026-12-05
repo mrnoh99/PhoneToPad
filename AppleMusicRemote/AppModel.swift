@@ -138,6 +138,8 @@ final class AppModel: ObservableObject {
     var lastAddedPlaylistID: String?
     /// 리모컨: 목록 썸네일 지연 로딩
     let thumbs = ThumbStore()
+    /// 스트리밍(보관함에 없는) 곡의 앨범아트 — 곡 ID 로 Apple 서버에서 직접 받는다
+    let catalogArt = CatalogArtStore()
     /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
     @Published var customOrders: [String: [String]] = {
         guard let d = UserDefaults.standard.data(forKey: "customOrders"),
