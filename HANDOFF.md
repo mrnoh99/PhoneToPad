@@ -200,3 +200,8 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 - 증상: FWPlayer 로 96kHz 재생 뒤 Apple Music(44.1)을 틀어도 Now Playing 이 96 으로 남음(SACD 화면은 44).
 - 원인(추정): 아이패드 PhoneToPad 의 `AVAudioSession.sampleRate` 는 비활성 세션 값이라 마지막 값이 남음. Music 앱의 실제 출력 레이트는 읽을 수 없음.
 - 조치: Apple Music 경로는 샘플레이트를 보내지 않음(`currentOutput()` sampleRate=nil). 파일 재생은 FWPlayer 가 준 형식 문자열 유지. 실제 값은 SACD 화면이 기준.
+
+## 12. 운용 권장 (기기 확인)
+- iPad 에서 PhoneToPad 와 FWPlayer 를 화면 분할로 둘 다 foreground 에 두는 구성이 가장 안정적(사용자 확인). 기본 운용 방식으로 문서화.
+- 단, 두 엔진이 같은 DAC 를 동시에 재생하지 않도록 한쪽만 활성(엔진 전환 로직 유지).
+- background 유지 옵션(실험 스위치)은 필요성이 낮아져 보류.
