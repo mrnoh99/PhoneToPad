@@ -302,7 +302,7 @@ extension AppModel {
     }
 
     /// 대기열 편집(순서 변경·삭제). `ids` = 지금 곡부터 남은 항목의 새 순서. 화면은 먼저 바꾸고 플레이어가 확정한다.
-    /// 플레이어의 큐를 다시 만들 때마다 지금 곡이 잠깐 멈칫하므로, 연속 편집은 마지막 것만 모아 한 번에 보낸다(1.5초).
+    /// 플레이어의 큐를 다시 만들 때마다 지금 곡이 잠깐 멈칫하므로, 편집은 모아 두었다가 대기열 화면을 닫을 때(또는 30초 뒤) 한 번에 적용한다 — 편집하는 동안 소리가 끊기지 않는다.
     func editQueue(_ ids: [String]) {
         guard requireConnection() else { return }
         if let updated = QueueLogic.applying(order: ids, to: appQueue, cur: queueCurrent) { appQueue = updated }
@@ -311,7 +311,7 @@ extension AppModel {
         queueEditWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flushQueueEdit() }
         queueEditWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
     }
 
     /// 모아 둔 대기열 편집을 지금 보낸다(대기열 화면을 닫을 때도 호출).

@@ -11,8 +11,22 @@ struct QueueView: View {
     /// (곡 or nil=처음부터, 셔플) → 재생
     let onPlay: (LibraryItem?, Bool?) -> Void
     @Environment(\.dismiss) private var dismiss
-    /// 끌어다 놓을 때 위쪽에 표시선을 그릴 대상 곡
-    @State private var dropTarget: String?
+    /// 이동 손잡이를 끄는 중인 곡과 세로 이동량, 행 높이(측정값)
+    @State private var dragID: String?
+    @State private var dragY: CGFloat = 0
+    @State private var rowHeight: CGFloat = 56
+
+    /// 끌어 옮긴 거리(translation)만큼 행을 건너 도착할 위치. 재생 중인 곡(맨 앞) 위로는 갈 수 없다.
+    private func dragTarget(from: Int, translation: CGFloat) -> Int {
+        let steps = Int((translation / max(rowHeight, 40)).rounded())
+        return min(max(from + steps, 1), max(managedRows.count - 1, 1))
+    }
+
+    /// 위로 끌 때는 도착 행의 위쪽에, 아래로 끌 때는 아래쪽에 선을 그린다
+    private func dropLineAtTop(_ index: Int) -> Bool {
+        guard let id = dragID, let from = managedRows.firstIndex(where: { $0.id == id }) else { return true }
+        return index <= from
+    }
 
     private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) != 0 }
     private var repeatMode: Int { app.nowPlaying?.repeatMode ?? 0 }
@@ -64,39 +78,47 @@ struct QueueView: View {
                 if !managedRows.isEmpty {
                     List {
                         Section {
-                            ForEach(managedRows) { e in
+                            ForEach(Array(managedRows.enumerated()), id: \.element.id) { index, e in
                                 HStack(spacing: 0) {
                                     LibraryRow(title: e.title, subtitle: e.artist,
                                                leading: isCurrent(e) ? .playing : .icon("music.note"),
                                                highlight: isCurrent(e) ? app.themeAccent : nil)
-                                    // 이동 손잡이(≡): 끌어서 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
+                                    // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
                                     if !isCurrent(e) {
                                         Image(systemName: "line.3.horizontal")
                                             .font(.body)
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 44, height: 44)
+                                            .foregroundStyle(dragID == e.id ? app.themeAccent : Color.secondary)
+                                            .frame(width: 48, height: 48)
                                             .contentShape(Rectangle())
-                                            .draggable(e.id) {
-                                                Text(e.title).padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                                            }
+                                            .gesture(
+                                                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                                    .onChanged { v in
+                                                        if dragID != e.id { Haptics.selection(); dragID = e.id }
+                                                        dragY = v.translation.height
+                                                    }
+                                                    .onEnded { v in
+                                                        let to = dragTarget(from: index, translation: v.translation.height)
+                                                        dragID = nil
+                                                        dragY = 0
+                                                        guard to != index else { return }
+                                                        var ids = managedRows.map(\.id)
+                                                        ids.insert(ids.remove(at: index), at: to)
+                                                        app.editQueue(ids)
+                                                    }
+                                            )
                                             .accessibilityLabel("순서 이동")
                                     }
                                 }
-                                .overlay(alignment: .top) {
-                                    if dropTarget == e.id { Rectangle().fill(app.themeAccent).frame(height: 2) }
-                                }
-                                // 이 곡 위치로 끌어다 놓으면 그 자리로 옮긴다(맨 앞의 재생 중인 곡 위로는 갈 수 없다)
-                                .dropDestination(for: String.self) { dropped, _ in
-                                    guard let moving = dropped.first else { return false }
-                                    var ids = managedRows.map(\.id)
-                                    guard let from = ids.firstIndex(of: moving), from > 0,
-                                          let to = ids.firstIndex(of: e.id), from != to else { return false }
-                                    let item = ids.remove(at: from)
-                                    ids.insert(item, at: min(max(to, 1), ids.count))
-                                    app.editQueue(ids)
-                                    return true
-                                } isTargeted: { targeted in
-                                    if targeted { dropTarget = e.id } else if dropTarget == e.id { dropTarget = nil }
+                                .background(GeometryReader { g in Color.clear.preference(key: QueueRowHeightKey.self, value: g.size.height) })
+                                // 끄는 동안: 끌고 있는 행은 손가락을 따라가고, 놓을 자리에 선을 그린다
+                                .offset(y: dragID == e.id ? dragY : 0)
+                                .zIndex(dragID == e.id ? 1 : 0)
+                                .background(dragID == e.id ? Color.white.opacity(0.10) : Color.clear)
+                                .overlay(alignment: dropLineAtTop(index) ? .top : .bottom) {
+                                    if let id = dragID, let from = managedRows.firstIndex(where: { $0.id == id }),
+                                       dragTarget(from: from, translation: dragY) == index, from != index {
+                                        Rectangle().fill(app.themeAccent).frame(height: 2)
+                                    }
                                 }
                                 .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우지 않는다
                             }
@@ -112,6 +134,8 @@ struct QueueView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollDisabled(dragID != nil)   // 끄는 동안 목록이 같이 스크롤되지 않게
+                    .onPreferenceChange(QueueRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
                 } else if items.isEmpty {
                     LibraryPlaceholder(icon: "music.note.list",
                                        text: "표시할 대기열이 없습니다. 이 앱에서 재생을 시작하거나 '다음에 재생'을 추가하면 여기에 나옵니다. (Music 앱에서 직접 재생한 곡의 대기열은 볼 수 없습니다.)")
@@ -309,4 +333,10 @@ struct FavoriteStar: View {
         .opacity(sid == nil && !on ? 0.25 : 1)
         .accessibilityLabel(on ? "즐겨찾기 해제" : "즐겨찾기에 추가")
     }
+}
+
+/// 대기열 행 높이 측정(끌어서 옮길 때 몇 칸 이동했는지 계산)
+private struct QueueRowHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
