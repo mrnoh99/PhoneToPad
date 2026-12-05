@@ -149,4 +149,15 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(try roundTrip(req).sort, .recent)
         XCTAssertNil(LibraryRequest(category: .playlists, collectionID: "9").sort)
     }
+
+    func testRequestLimitIsOptionalAndPartOfTheKey() throws {
+        let home = LibraryRequest.browse(.albumLibrary, sort: .recent, limit: 20)
+        XCTAssertEqual(home.limit, 20)
+        // 개수 제한이 있는 요청은 전체 요청과 다른 캐시 키여야 한다(홈 그리드가 전체 목록 캐시를 덮어쓰지 않도록)
+        XCTAssertNotEqual(home, LibraryRequest.browse(.albumLibrary, sort: .recent))
+        XCTAssertEqual(try roundTrip(home), home)
+        // 이전 빌드의 요청(limit 없음)도 해석
+        let old = #"{"category":"albumLibrary","sort":"recent"}"#
+        XCTAssertNil(try JSONDecoder().decode(LibraryRequest.self, from: Data(old.utf8)).limit)
+    }
 }

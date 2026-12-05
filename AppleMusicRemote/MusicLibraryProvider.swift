@@ -18,6 +18,25 @@ final class MusicLibraryProvider {
     var nowPlayingHint: (() -> NowPlayingMessage?)?
 
     private let queue = DispatchQueue(label: "com.mrnoh99.phonetopad.library", qos: .userInitiated)
+    /// 전체 목록(앨범·아티스트·곡·플레이리스트 등) 만들기 전용 — 한 줄로만 처리하면 무거운 목록 하나가
+    /// 뒤의 가벼운 요청(예: 플레이리스트 0.1초짜리)을 몇십 초 막으므로 동시에 처리한다.
+    private let heavyQueue = DispatchQueue(label: "com.mrnoh99.phonetopad.library.heavy", qos: .utility,
+                                           attributes: .concurrent)
+    /// 전체 목록 결과 캐시: 보관함이 바뀌지 않았으면(마지막 수정 시각이 같으면) 다시 계산하지 않는다.
+    private var listCache: [LibraryRequest: (stamp: Date, message: LibraryListMessage)] = [:]
+    private let listCacheLock = NSLock()
+
+    private func cachedList(_ request: LibraryRequest, stamp: Date) -> LibraryListMessage? {
+        listCacheLock.lock(); defer { listCacheLock.unlock() }
+        guard let hit = listCache[request], hit.stamp == stamp else { return nil }
+        return hit.message
+    }
+
+    private func storeList(_ request: LibraryRequest, stamp: Date, _ message: LibraryListMessage) {
+        listCacheLock.lock(); defer { listCacheLock.unlock() }
+        if listCache.count > 16 { listCache.removeAll() }
+        listCache[request] = (stamp, message)
+    }
     private var player: MPMusicPlayerController { .systemMusicPlayer }
 
     /// 리모컨에서 마지막으로 재생한 플레이리스트(현재 플레이리스트 찾기에 우선 사용)
@@ -99,9 +118,19 @@ final class MusicLibraryProvider {
             return
         }
 
-        queue.async { [weak self] in
+        // 전체 목록은 보관함이 그대로면 저장해 둔 결과를 바로 돌려주고, 아니면 만들어서 저장한다.
+        let cacheable = request.collectionID == nil
+        let stamp = MPMediaLibrary.default().lastModifiedDate
+        if cacheable, let hit = cachedList(request, stamp: stamp) {
+            AppLog.shared.add("목록", "\(request.category.rawValue) 캐시 사용")
+            finish(hit)
+            return
+        }
+        heavyQueue.async { [weak self] in
             guard let self else { return }
-            finish(self.buildList(request))
+            let result = self.buildList(request)
+            if cacheable, result.error == nil { self.storeList(request, stamp: stamp, result) }
+            finish(result)
         }
     }
 
@@ -144,7 +173,9 @@ final class MusicLibraryProvider {
                          collectionID: String? = nil, title: String? = nil, subtitle: String? = nil,
                          error: String? = nil, detail: String? = nil) -> LibraryListMessage {
         let total = items.count
-        let capped = items.count > Self.maxItems ? Array(items.prefix(Self.maxItems)) : items
+        // 요청이 개수를 제한했으면 앞에서부터 그만큼만 (totalCount 는 전체 개수 그대로)
+        let limited = request.limit.map { Array(items.prefix($0)) } ?? items
+        let capped = limited.count > Self.maxItems ? Array(limited.prefix(Self.maxItems)) : limited
         return LibraryListMessage(request: request, items: capped, totalCount: total, error: error,
                                   collectionID: collectionID, collectionTitle: title, collectionSubtitle: subtitle,
                                   detail: detail)
@@ -310,8 +341,35 @@ final class MusicLibraryProvider {
     // MARK: - 보관함 전체 목록 (앨범 · 아티스트 · 곡)
 
     /// 전체 앨범(제목순). 썸네일은 화면에 보일 때 따로 받는다.
+    /// 그룹(앨범/아티스트)별 가장 최근 추가일 — 곡 전체를 한 번만 훑어 구한다.
+    /// 그룹마다 곡 목록을 따로 조회하던 방식(앨범 3400개에서 18~21초)보다 훨씬 빠르다.
+    private func recentGroups(groupID: (MPMediaItem) -> UInt64)
+        -> [(id: UInt64, item: MPMediaItem, added: Date, count: Int)] {
+        var best: [UInt64: (item: MPMediaItem, added: Date, count: Int)] = [:]
+        for song in MPMediaQuery.songs().items ?? [] {
+            let gid = groupID(song)
+            guard gid != 0 else { continue }
+            let added = song.dateAdded
+            if var current = best[gid] {
+                current.count += 1
+                if added > current.added { current.added = added; current.item = song }
+                best[gid] = current
+            } else {
+                best[gid] = (song, added, 1)
+            }
+        }
+        return best.map { (id: $0.key, item: $0.value.item, added: $0.value.added, count: $0.value.count) }
+            .sorted { $0.added > $1.added }
+    }
+
     /// 앨범은 기본이 제목순. 아티스트순 / 최근 추가순(앨범 안 곡 중 가장 최근에 추가된 날짜)도 지원.
     private func albumLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
+        if sort == .recent {
+            return recentGroups(groupID: { $0.albumPersistentID }).map { g in
+                LibraryItem(id: String(g.id), title: g.item.albumTitle ?? "알 수 없는 앨범",
+                            subtitle: g.item.albumArtist ?? g.item.artist, count: g.count)
+            }
+        }
         let built: [(item: LibraryItem, added: Date)] = (MPMediaQuery.albums().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.albumPersistentID != 0 else { return nil }
             let item = LibraryItem(id: String(rep.albumPersistentID),
@@ -341,6 +399,12 @@ final class MusicLibraryProvider {
     /// 전체 아티스트
     /// 아티스트는 기본이 이름순. 최근 추가순(아티스트의 곡 중 가장 최근에 추가된 날짜)도 지원.
     private func artistLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
+        if sort == .recent {
+            return recentGroups(groupID: { $0.artistPersistentID }).map { g in
+                LibraryItem(id: String(g.id), title: g.item.artist ?? "알 수 없는 아티스트",
+                            subtitle: "\(g.count)곡", count: g.count)
+            }
+        }
         let built: [(item: LibraryItem, added: Date)] = (MPMediaQuery.artists().collections ?? []).compactMap { c in
             guard let rep = c.representativeItem, rep.artistPersistentID != 0 else { return nil }
             let item = LibraryItem(id: String(rep.artistPersistentID),

@@ -204,7 +204,7 @@ final class AppModel: ObservableObject {
 
     private func saveCachedList(_ list: LibraryListMessage) {
         let req = list.request
-        guard req.collectionID == nil, req.current != true, req.sort == nil,
+        guard req.collectionID == nil, req.current != true, req.sort == nil, req.limit == nil,
               LibraryCategory.browsable.contains(req.category),
               list.error == nil, !list.items.isEmpty, let url = Self.cacheURL(req.category) else { return }
         DispatchQueue.global(qos: .utility).async {

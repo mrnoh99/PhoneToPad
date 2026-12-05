@@ -89,9 +89,14 @@ final class ThumbStore: ObservableObject {
             let ids = self.batch
             self.batch = []
             guard !ids.isEmpty else { return }
-            // 한 번에 너무 많이 보내지 않도록 40개씩
-            for chunk in stride(from: 0, to: ids.count, by: 40) {
-                self.send?(Array(ids[chunk..<min(chunk + 40, ids.count)]))
+            // 한 번에 너무 많이 보내지 않도록 나눈다: 작은 썸네일(72px)은 40개씩, 큰 앨범아트("L:", 400px)는 8개씩
+            let large = ids.filter { $0.hasPrefix("L:") }
+            let small = ids.filter { !$0.hasPrefix("L:") }
+            for chunk in stride(from: 0, to: small.count, by: 40) {
+                self.send?(Array(small[chunk..<min(chunk + 40, small.count)]))
+            }
+            for chunk in stride(from: 0, to: large.count, by: 8) {
+                self.send?(Array(large[chunk..<min(chunk + 8, large.count)]))
             }
         }
     }

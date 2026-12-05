@@ -154,10 +154,12 @@ struct LibraryRequest: Codable, Hashable {
     var current: Bool? = nil
     /// 전체 목록(앨범·아티스트·곡)의 정렬. nil 이면 기본(제목/이름순).
     var sort: LibrarySort? = nil
+    /// 정렬한 뒤 앞에서부터 이 개수만 보낸다(홈의 '최근 추가' 그리드처럼 일부만 필요할 때). nil 이면 전부.
+    var limit: Int? = nil
 
     /// 전체 목록 요청. 기본 정렬(제목)은 nil 로 정규화해 캐시 키·디스크 캐시와 같게 둔다.
-    static func browse(_ category: LibraryCategory, sort: LibrarySort = .title) -> LibraryRequest {
-        LibraryRequest(category: category, sort: sort == .title ? nil : sort)
+    static func browse(_ category: LibraryCategory, sort: LibrarySort = .title, limit: Int? = nil) -> LibraryRequest {
+        LibraryRequest(category: category, sort: sort == .title ? nil : sort, limit: limit)
     }
 }
 
