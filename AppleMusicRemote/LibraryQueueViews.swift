@@ -255,9 +255,11 @@ struct PlaylistPickerSheet: View {
 struct FavoriteStar: View {
     let app: AppModel
     let item: LibraryItem
+    /// 켜짐 여부는 호출한 쪽이 계산해 넘긴다. 이 뷰 안에서 app 의 상태를 읽으면(app 은 관찰하지 않는다) 입력이 같다는 이유로
+    /// 다시 그려지지 않아, 별을 눌러도 화면을 나갔다 돌아올 때까지 모양이 바뀌지 않았다.
+    let on: Bool
 
     var body: some View {
-        let on = app.isFavorite(item: item)
         let sid = item.favoriteStoreID
         Button {
             if let sid { app.toggleFavorite(item: item, storeID: sid) }
