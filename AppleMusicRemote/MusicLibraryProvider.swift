@@ -1066,8 +1066,13 @@ final class MusicLibraryProvider {
     /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.
     private func recordEnqueue(_ entry: QueueEntry, next: Bool) {
         let cur = player.nowPlayingItem
-        let current = QueueLogic.Current(itemID: cur.map { String($0.persistentID) }, storeID: nil)
-        let seed = cur.map { QueueEntry(id: String($0.persistentID), title: $0.title ?? "현재 곡", artist: $0.artist) }
+        // 스트리밍(보관함에 없는) 곡은 대기열 항목이 "store:ID" 라서 곡 ID(storeID)로도 지금 곡을 찾아야 한다.
+        // 보관함 곡 번호만 쓰면 지금 곡을 못 찾아 '다음에 재생'이 맨 뒤에 붙었다.
+        let store = cur?.playbackStoreID ?? ""
+        let storeID: String? = (store.isEmpty || store == "0") ? nil : store
+        let current = QueueLogic.Current(itemID: cur.map { String($0.persistentID) }, storeID: storeID)
+        let seedID: String? = cur.map { $0.persistentID == 0 && storeID != nil ? Self.storePrefix + storeID! : String($0.persistentID) }
+        let seed = cur.flatMap { c in seedID.map { QueueEntry(id: $0, title: c.title ?? "현재 곡", artist: c.artist) } }
         managedQueue = QueueLogic.inserting(entry, into: managedQueue, next: next, cur: current, seed: seed)
     }
 

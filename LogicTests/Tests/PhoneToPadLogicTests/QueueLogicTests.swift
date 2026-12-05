@@ -84,4 +84,17 @@ final class QueueLogicTests: XCTestCase {
         // 지금 곡이 기록에 없으면 nil
         XCTAssertNil(QueueLogic.applying(order: ["a"], to: q, cur: QueueLogic.Current(itemID: "zz", storeID: nil)))
     }
+
+    func testInsertNextAfterStreamingCurrentFoundByStoreID() {
+        // 스트리밍 곡을 재생 중이면 대기열 항목은 "store:ID" — 곡 ID 로 지금 곡을 찾아 바로 뒤에 넣어야 한다
+        func e(_ id: String) -> QueueEntry { QueueEntry(id: id, title: id) }
+        let q = [e("store:1"), e("store:2"), e("store:3")]
+        let cur = QueueLogic.Current(itemID: "0", storeID: "1")
+        let out = QueueLogic.inserting(e("77"), into: q, next: true, cur: cur, seed: nil)
+        XCTAssertEqual(out.map(\.id), ["store:1", "77", "store:2", "store:3"])
+        // 곡 ID 를 모르면(예전 동작) 끝에 붙는다 — 회귀 확인용
+        let unknown = QueueLogic.Current(itemID: "0", storeID: nil)
+        XCTAssertEqual(QueueLogic.inserting(e("77"), into: q, next: true, cur: unknown, seed: nil).map(\.id),
+                       ["store:1", "store:2", "store:3", "77"])
+    }
 }
