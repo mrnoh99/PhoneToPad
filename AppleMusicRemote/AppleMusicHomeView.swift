@@ -325,7 +325,19 @@ struct AppleMusicHomeView: View {
     // MARK: - 재생(아이패드로 전송)
 
     private func playAlbum(_ a: Album) {
-        app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: "store:\(a.id.rawValue)"))
+        if let cid = catalogID(of: a) {
+            app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: "store:\(cid)"))
+            return
+        }
+        // 보관함 앨범(카탈로그 ID 를 모를 때): 수록곡의 카탈로그 ID 로 큐를 만들어 재생한다
+        Task {
+            guard let detailed = try? await a.with([.tracks]) else { return }
+            let entries = (detailed.tracks ?? []).compactMap { t -> QueueEntry? in
+                guard case .song(let s) = t, let cid = catalogID(of: s) else { return nil }
+                return QueueEntry(id: "store:\(cid)", title: s.title, artist: s.artistName)
+            }
+            await MainActor.run { if !entries.isEmpty { app.playEntries(entries) } }
+        }
     }
 
     private func playSong(_ s: Song) {
@@ -348,6 +360,25 @@ struct AppleMusicHomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(32)
     }
+}
+
+// MARK: - 보관함 항목의 카탈로그 ID
+
+/// MusicKit 보관함 항목의 id 는 "i.…"(곡) / "l.…"(앨범) / "p.…"(플레이리스트) 형태라 카탈로그 곡 ID 로 쓸 수 없다.
+/// 이런 항목은 재생 정보(playParameters)에 카탈로그 ID(catalogId)가 들어 있어 그것을 꺼낸다. 없으면 nil(스트리밍으로 재생할 수 없음).
+private func isLibraryMusicID(_ id: String) -> Bool {
+    id.hasPrefix("i.") || id.hasPrefix("l.") || id.hasPrefix("p.")
+}
+
+private func catalogID<T: PlayableMusicItem>(of item: T) -> String? {
+    if let params = item.playParameters,
+       let data = try? JSONEncoder().encode(params),
+       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        if let c = obj["catalogId"] as? String, !c.isEmpty { return c }
+        if (obj["isLibrary"] as? Bool) == true { return nil }
+    }
+    let raw = item.id.rawValue
+    return isLibraryMusicID(raw) ? nil : raw
 }
 
 // MARK: - 모델 / 행 뷰
@@ -463,12 +494,19 @@ private struct CatalogSongRow: View {
     let onPlay: () -> Void
     let onPlayFromHere: (() -> Void)?
 
+    /// 보관함 곡의 앨범아트 주소는 인터넷 주소가 아니라 화면에 못 쓴다 — http(s) 인 것만 쓰고, 아니면 카탈로그 곡 ID 로 받아 온다
+    private var webArtworkURL: URL? {
+        guard let url = artworkURL, let scheme = url.scheme?.lowercased(), scheme.hasPrefix("http") else { return nil }
+        return url
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))
             Button { Haptics.light(); onPlay() } label: {
                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
-                           leading: .remote(artworkURL))
+                           leading: webArtworkURL.map { .remote($0) }
+                               ?? .catalog(storeID: item.favoriteStoreID ?? "", store: app.catalogArt))
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
@@ -509,9 +547,9 @@ private struct PlaylistTracksSheet: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in
-                            if case .song(let song) = track {
-                                // 보관함 목록과 같은 행: ☆ · 앨범아트 · 제목/아티스트 · 길이 · ⋯
-                                let item = LibraryItem(id: "store:\(song.id.rawValue)", title: song.title,
+                            if case .song(let song) = track, let cid = catalogID(of: song) {
+                                // 보관함 목록과 같은 행: ☆ · 앨범아트 · 제목/아티스트 · 길이 · ⋯ (곡 ID 는 카탈로그 ID)
+                                let item = LibraryItem(id: "store:\(cid)", title: song.title,
                                                        subtitle: [song.artistName, song.albumTitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
                                                        duration: song.duration)
                                 CatalogSongRow(app: app, item: item, artworkURL: song.artwork?.url(width: 100, height: 100),
@@ -574,14 +612,15 @@ private struct PlaylistTracksSheet: View {
 
     private func play(_ track: Track) {
         guard case .song(let song) = track else { return }
-        // 고른 곡부터 플레이리스트 끝까지를 큐로(최대 300곡). 대기열 화면에 이름이 보이도록 제목·아티스트를 함께 보낸다.
+        // 고른 곡부터 플레이리스트 끝까지를 큐로(최대 300곡). 곡 ID 는 카탈로그 ID 를 쓴다(보관함 항목은 playParameters 에서 꺼낸다).
+        // 대기열 화면에 이름이 보이도록 제목·아티스트를 함께 보낸다.
         let start = tracks.firstIndex { t in
             if case .song(let s) = t { return s.id == song.id }
             return false
         } ?? 0
         let entries = tracks[start...].compactMap { t -> QueueEntry? in
-            guard case .song(let s) = t else { return nil }
-            return QueueEntry(id: "store:\(s.id.rawValue)", title: s.title, artist: s.artistName)
+            guard case .song(let s) = t, let cid = catalogID(of: s) else { return nil }
+            return QueueEntry(id: "store:\(cid)", title: s.title, artist: s.artistName)
         }
         guard !entries.isEmpty else { return }
         app.playEntries(Array(entries.prefix(300)))
