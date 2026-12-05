@@ -1,7 +1,7 @@
 # PhoneToPad 인수인계 문서
 
 다른 에이전트가 이 프로젝트를 이어받을 수 있도록 지금까지의 작업을 정리한 문서입니다.
-작성 시점: build **99** (`7d8bd6c`, CI 세 항목 모두 통과). 사용자는 **한국어**로 대화합니다.
+작성 시점: build **100** (`5206a29`, CI 세 항목 모두 통과). 최근 작업은 **9장(외장하드 파일 재생 연동)** 에 있습니다. 사용자는 **한국어**로 대화합니다.
 
 > 이 문서의 "기기에서 확인됨"은 **사용자가 직접 써 보고 동작한다고 말한 것**만 뜻합니다.
 > "CI 통과"는 컴파일과 단위 테스트까지만 확인된 것이고, 화면·재생이 실제로 맞는지는 별개입니다.
@@ -28,7 +28,8 @@
 5. GitHub 는 **`gh api` REST 만** 사용합니다(GraphQL 이 필요한 `gh pr` 등은 막혀 있음, GitHub MCP 도구는 폐기됨).
 6. 답변 방식: 한국어, 결과를 **솔직하게**. "CI 통과"와 "기기에서 확인됨"을 구분하고, 확인 못 한 것은 그렇게 말합니다. 사용자는 설치 후 직접 써 보고 스크린샷/로그를 보냅니다.
 7. 사용자가 붙여 주는 **진단 로그**(연결 진단 화면의 `AppLog`)와 스크린샷이 버그 단서의 대부분입니다. 아이패드 쪽 로그는 연결 진단 → "상대 기기(아이패드) 로그 가져오기"로 리모컨에서 볼 수 있습니다.
-8. 저장소에 모델 이름 같은 식별자를 쓰지 않습니다. 커밋 트레일러는 하네스가 알려 주는 규칙을 따르세요.
+8. **다른 저장소(FWPlayer, FWPlayerRemote, SACD30N)는 읽기만 가능**합니다. `add_repo`(access: read)로 공개 저장소를 shallow clone 해서 `/home/user/mrnoh99/<이름>` 에 두고 읽습니다(clone 전에 `find . -maxdepth 1 -name '*:*'` 확인, `GIT_LFS_SKIP_SMUDGE=1`). 이 세션에서 그 저장소로 **push 할 수 없고**, 고치려면 `add_repo` 를 access: push 로 다시 요청해야 하며 거절될 수 있습니다.
+9. 저장소에 모델 이름 같은 식별자를 쓰지 않습니다. 커밋 트레일러는 하네스가 알려 주는 규칙을 따르세요.
 
 ## 3. 저장소 구성
 
@@ -55,6 +56,11 @@ README.md                  사용자용 설명(전면 개정됨, 최신 기능 �
 | `LibraryQueueViews.swift` | 대기열 화면, 곡 메뉴(`TrackActions`/`TrackMenu`), 즐겨찾기 별, 플레이리스트 선택·저장 시트 |
 | `AppleMusicHomeView.swift` | 홈·새로운 음악·검색(MusicKit) |
 | `CatalogArtStore.swift` | 스트리밍 곡 앨범아트(곡 ID 로 MusicKit → iTunes 조회 순) |
+| `FWProtocol.swift`, `FWLink.swift` | FWPlayer 원격 프로토콜(v13)과 길이 접두 JSON 연결. FWPlayer 원본에서 **타입 이름만 `FW` 접두사**로 바꿔 가져옴 |
+| `FWPlayerClient.swift` | 아이패드 FWPlayer 찾기(Bonjour `_fwplayer._tcp`)·PIN 인증(키체인 `FWPINStore`)·상태 수신·명령 전송·자동 재연결 |
+| `FWMapping.swift` | FWPlayer 상태 → `NowPlayingMessage`/`PlaybackPosition` 변환, 파일 목록 규칙, `PlaybackEngine`(순수 로직, 테스트 있음) |
+| `AppModel+Files.swift` | 활성 엔진 전환·버튼 명령 라우팅·파일 재생/대기열 함수 |
+| `FilesViews.swift` | 보관함 "외장하드(파일)" 화면(소스→폴더→곡), FWPlayer 플레이리스트, 파일 재생 대기열(`FilesQueueView`) |
 | `QueueLogic.swift` | 대기열·재생한 곡·이전 곡·탭 재생 규칙(순수 로직) |
 | `FavoriteService.swift` | MusicKit REST 로 즐겨찾기 추가 |
 | `DiagnosticsView.swift`, `AppLog.swift` | 진단 화면·로그 |
@@ -79,6 +85,7 @@ Apple 의 `systemMusicPlayer` 는 **큐를 읽을 수 없고, 항목을 지우�
 LAN 직접 연결과 자동 복구, 보관함·플레이리스트·장르·작곡가 목록, 스와이프·길게 누르기 메뉴, 즐겨찾기 **추가**, 홈 최근 재생·지역 톱, 곡 메뉴 통일과 대기열 편집(순서·삭제·다음 곡 넘어감), "다음에 재생"이 지금 곡 바로 뒤에 들어가는 것(build 83), 대기열 화면 겹침 수정(build 94), 대기열의 스트리밍 곡 가수 정보와 앨범 전곡 재생.
 
 **CI 만 통과했고 기기 확인 전**(최근 것부터):
+- **build 100 외장하드(파일) 재생 연동**(9장). 연결·PIN·소스 목록·폴더 탐색·재생·재생 화면·엔진 전환·파일 대기열 전부 기기 확인 전
 - build 99 홈·새로운 음악·검색의 **앨범 카드·노래 카드를 탭해도 대기열이 지워지지 않게** 한 것(사용자가 "대기열 리스트가 모두 사라진다"고 보고해 고침). 재생 중이면 앨범 곡들/그 곡을 `keepQueue` 로 맨 앞에 넣음
 - build 98 재생한 곡에서 "여기부터 재생" (CI 세 항목 모두 통과)
 - build 97 곡 탭 시 기존 대기열 유지(**사용자가 "사라졌다"고 보고해 고친 것** — 원인은 리모컨 대기열 사본이 비었을 때 덮어쓰는 경로로 빠진 것으로 추정)
@@ -117,17 +124,65 @@ LAN 직접 연결과 자동 복구, 보관함·플레이리스트·장르·작�
    - 드래그 앤 드롭(`draggable`/`dropDestination`)은 목록 안에서 위·아래로 움직이지 않았습니다.
 7. **리모컨의 대기열 사본은 신뢰하지 마세요.** 앱을 켠 직후·재연결 직후에는 비어 있습니다. 판단은 아이패드(`managedQueue`)에서 합니다.
 8. 새 푸시가 이전 CI 를 취소하므로, 컴파일 확인이 중요한 변경은 결과를 보고 다음 푸시를 하는 편이 안전합니다.
+9. **`AppModel` 은 `@MainActor` 가 아닙니다.** 그래서 새 클래스(`FWPlayerClient`)도 MainActor 로 표시하지 않고 상태 변경을 메인 큐에서 합니다(동기 호출이 MainActor 격리 오류가 됩니다). `@Published` 의 sink 는 값이 **바뀌기 직전**에 불리므로, 새 값을 읽으려면 `DispatchQueue.main.async` 로 한 박자 뒤에 읽습니다.
+10. `AppModel` 의 `private` 멤버는 **다른 파일의 extension 에서 못 씁니다**(`updateAccent`, `updateLyrics` 를 internal 로 바꿈). 새 저장 속성은 클래스 본문(`AppModel.swift`)에 두어야 합니다.
+11. **PhoneToPad 에는 백그라운드 모드가 없습니다**(`UIBackgroundModes` 없음). 아이패드 재생 화면이 화면 꺼짐을 막아(`isIdleTimerDisabled`) 앱을 앞에 둡니다. 다른 앱으로 넘어가면 명령 수신이 끊길 가능성이 높습니다(기기 확인 전). FWPlayer 는 `audio` 백그라운드 모드와 무음 재생(`BackgroundAudioKeepAlive`)으로 유지합니다.
 
 ## 8. 열려 있는 일 / 다음 후보
 
 - **build 99 CI 는 세 항목(Logic tests, iOS Simulator, Mac Catalyst) 모두 통과**했습니다. 사용자의 기기 확인 결과를 기다리는 중입니다(아이폰·아이패드 **둘 다** build 99 로 설치해야 대기열 동작이 보입니다).
 - **사용자에게 물어 두고 답을 못 받은 것**: 앨범 화면의 "재생"/"셔플" 버튼도 대기열을 새로 만들지(현재) 아니면 대기열 앞에 넣을지. 지금은 "앨범을 처음부터 새로 재생"이 맞다고 보고 덮어쓰는 동작을 유지했습니다.
 - **대기열을 덮어쓰는 경로가 더 남아 있는지** 점검 대상: `MusicLibraryProvider.play()` 의 `managedQueue = []` 분기들(컬렉션·카탈로그 앨범·store ID 재생), 보관함의 앨범·플레이리스트 상세 "재생/셔플" 버튼. 곡을 고르는 모든 경로는 `AppModel.playNow` / `keepQueue` 를 쓰는지 확인하세요.
-- 사용자가 "SACD 30n 을 네트워크로 직접 제어할 수 있나?"라고 물었습니다. 검색 결과: Marantz 페이지에 IP 제어·웹 제어·Wake on LAN 이 있다고 나오지만, **SACD 30n 에서 HEOS CLI(포트 1255)가 어떤 명령을 받는지는 확인하지 못함**. USB 로 들어오는 아이패드 재생은 HEOS 로 제어되지 않습니다. 제안한 첫 단계는 "연결 진단"에 **HEOS 기기 검색 + 1255 포트 연결 시험** 기능을 넣어 응답을 보는 것이며, **사용자 승인을 아직 받지 않았습니다**.
+- **정정**: PhoneToPad 에는 이미 **"리모콘" 탭(`SACD30nRemoteView`, 패키지 `mrnoh99/SACD30N` 의 `SACD30nKit`)이 있습니다**(`project.yml` 의 `packages`, revision 고정). 사용자가 "SACD 30n 을 네트워크로 직접 제어할 수 있나?"라고 물었을 때 이를 놓치고 "진단 기능을 만들자"고 답한 것은 **틀린 전제**였습니다. 그 탭이 무엇을 하는지(SACD 30n 네트워크 제어 범위)는 **아직 읽지 않았습니다.** 이어받으면 `mrnoh99/SACD30N` 을 읽어 사용자의 질문이 그 탭에 대한 것이었는지 확인하세요. (HEOS CLI 포트 1255 얘기는 일반 정보였고 이 기기에서 확인된 것이 아닙니다.)
 - 다른 후보(사용자가 순서를 고르는 중): 취침 타이머(쉬움), 자주 들은 곡 통계, 스테이션 시작, 예약 재생, 볼륨 버튼 연동, Siri 단축어. 막힌 것: 즐겨찾기 해제, 시스템 큐 즉시 편집, 이퀄라이저/크로스페이드, 시간 동기화 가사.
 - 구조 개선: 큰 파일 분리, README 에 최신 기능 반영, UI 테스트(가짜 재생 장치 필요).
 
-## 9. 빠른 시작
+## 9. 외장하드(파일) 재생 연동 — FWPlayer (build 100)
+
+### 9.1 배경과 결정
+- 사용자 목표: **FWPlayer**(`mrnoh99/FWPlayer`: FLAC/WAV/DSD/SACD ISO 를 읽어 USB DAC 로 비트퍼펙트 재생, SMB·폴더 소스)의 기능을 PhoneToPad 에 통합. 외장하드는 **공유기·NAS·PC·Mac 에 연결해 SMB 공유로** 쓴다고 사용자가 정했습니다(아이패드 포트에 직접 꽂는 방식 아님).
+- 관련 저장소 4개: PhoneToPad(Apple Music 리모컨/플레이어), **FWPlayer**(파일 재생 앱, 아이패드·아이폰·Mac Catalyst, 약 1만 4천 줄), **FWPlayerRemote**(FWPlayer 전용 리모컨, 약 3,300줄, 프로토콜 파일은 FWPlayer 와 글자까지 같음을 확인), **SACD30N**(PhoneToPad 의 "리모콘" 탭이 쓰는 패키지).
+- 사용자 요구: "PhoneToPad 와 FWRemote 의 작동 방식이 다르니 **PhoneToPad 의 UI 등을 우선**으로 처리". → FWPlayerRemote 화면을 가져오지 않고, **FWPlayer 상태를 PhoneToPad 가 이미 쓰는 구조로 바꿔 넣는 어댑터**로 구현했습니다.
+- 방식 비교(사용자에게 제안한 것): **A** 리모컨만 통합(FWPlayer 그대로, 선택·구현함) / **B** 아이패드 앱 하나로 합치기 / **C** 엔진을 공용 패키지로 분리 / **D** FWPlayer 에 Apple Music 제어 이식.
+- **B안의 문제점**(분석만 하고 하지 않음): 두 엔진용 구조 개편(`systemMusicPlayer` 기준인 대기열 기능 전체), 오디오 세션·볼륨·Now Playing 소유권 충돌, **소리·DAC 샘플레이트 회귀를 이 환경에서 검증 불가**, 번들 ID 가 달라 FWPlayer 의 플레이리스트·SMB 설정·키체인·폴더 북마크를 못 옮김, `pbxproj` 수동 편집(C 소스 DST, SMBClient 패키지, 브리징 헤더 병합, 엔타이틀먼트·plist 키), FWPlayer 통신에는 암호화가 없음(PhoneToPad 는 AES-GCM), GPL v2 DST 디코더(개인용만 가능), 저장소 분산, 역할 모델 불일치. 이름 충돌은 의외로 6개(`ContentView`, `Haptics`, `PlayerView`, `QueueView`, `RemoteCommand`, `SyncedLyricsView`)뿐. 이득은 백그라운드 문제 해소와 연결·PIN 통일. **권장은 A 로 시작하고, 불편이 크면 C(SACD30nKit 처럼 패키지로 분리) 후 B.**
+- **샘플레이트**: 소리는 FWPlayer 가 내므로 FWPlayer 의 처리(곡 헤더의 샘플레이트를 오디오 세션에 요청·재확인, 비트퍼펙트·DoP 때 앱 볼륨 100%, DSD64/128 은 DoP, DSD256+ 는 PCM 변환)가 **그대로 유지되는 구조**입니다. iOS 에서 샘플레이트는 "요청"이라 DAC 지원에 달려 있습니다. DoP 는 **시스템 볼륨이 최대**여야 합니다.
+- **동시 실행**: Music 앱은 어느 경우에도 열 필요가 없습니다. Apple Music 재생엔 아이패드 PhoneToPad 가 **앞에** 있어야 하고(11번 함정), 파일 재생엔 아이패드 FWPlayer 가 켜져 있어야 합니다. 두 엔진은 **같은 DAC 로 동시에** 소리를 낼 수 없습니다. 아이패드에서 앱을 오가는 불편은 분할 화면(Split View)이 가장 안전합니다.
+- **백그라운드 질문**(사용자가 "PhoneToPad 에 background 설정이 가능한가?"): `UIBackgroundModes=audio` + FWPlayer 와 같은 무음 재생으로 가능하지만 **DAC 샘플레이트가 흔들리거나 FWPlayer 와 세션이 충돌할 위험**이 있어, "실험 옵션(기본 꺼짐)으로 출력 메뉴에 스위치"를 제안했고 **사용자 답을 아직 못 받았습니다.**
+
+### 9.2 구현된 구조
+```
+아이폰 PhoneToPad(리모컨) ──① 기존 연결(암호화, PIN)──→ 아이패드 PhoneToPad(플레이어)  → Apple Music
+                         └─② 새 연결(_fwplayer._tcp)──→ 아이패드 FWPlayer              → 외장하드(SMB) → USB DAC
+```
+- **연결**(`FWPlayerClient`): `NWBrowser` 로 `_fwplayer._tcp` 찾기 → 마지막에 쓴 플레이어(또는 하나뿐이면 그것)에 자동 연결 → `pairingRequired` 를 받으면 키체인(`FWPINStore`)의 PIN 으로 인증, 없으면 `needsPINEntry`(화면에서 PIN 입력) → `authResult` 성공 시 `requestLibrary`. TCP keepalive, 6초 연결 감시, 5초 무응답 감시, 백오프 재연결, 앱이 앞/뒤로 갈 때 재연결·끊기. 리모컨 역할일 때만 시작(`startRemote`/`resumeNetworkingIfNeeded`), `resetRole` 에서 중지.
+- **표시 어댑터**: `AppModel.activeEngine`(`.appleMusic`/`.files`). `fw.$state` 등이 바뀌면 `applyFilesNowPlayingIfActive()` 가 `FWMapping.nowPlaying/position` 으로 `app.nowPlaying`/`app.playback` 을 채웁니다 → **미니 플레이어·재생 화면·진행바가 그대로 동작**. 반복 모드 번호가 반대라 변환(FW 0끔/1전체/2한곡 ↔ PhoneToPad 0끔/1한곡/2전체). 출력 정보는 `AudioOutputInfo(portType: "FWPlayer", portName: 음원 형식 문자열)` 로 넣고 `outputLines` 가 "음원 형식(FWPlayer가 알려 준 값)"으로 표시(아이패드 오디오 세션 값이 아님을 구별).
+- **명령 라우팅**: 파일 엔진이 활성일 때 `sendCommand`(재생/일시정지/이전/다음/셔플/반복/볼륨 ±/동기화/대기열 요청), `sendVolume`, `sendSeek` 는 FWPlayer 로 갑니다. `requireConnection()` 은 활성 엔진의 연결(`engineConnected`)을 봅니다. 그 밖의 라이브러리 요청은 계속 아이패드 PhoneToPad 로.
+- **엔진 전환 규칙**: 파일 재생 시작(`playFiles`/`playFolderFiles`) → `prepareFilesEngine()`(Apple Music 재생 중이면 `.pause` 전송) 후 `.files`. Apple Music 재생 시작(`playLibrary` 첫 줄 `prepareAppleMusicEngine()`) → FWPlayer 재생 중이면 `pause` 후 `.appleMusic`. **자동 전환**: FWPlayer 가 `isPlaying` 으로 보고하면 `.files`, 아이패드 PhoneToPad 의 곡 정보가 `isPlaying` 이면 `.appleMusic` 으로 되돌림. 사용자가 직접 바꾼 뒤 3초(`engineGuardUntil`) 동안은 옛 상태가 되돌리지 않게 자동 전환을 막음. 파일 재생 중 아이패드 PhoneToPad 의 일시정지 상태 곡 정보는 무시(화면 덮어쓰기 방지).
+- **화면**(`FilesViews.swift`): 보관함 첫 화면에 "외장하드(파일)" 행 → `FilesRoute`(`.root`/`.folder`/`.playlist`) 로 이동. 첫 화면: 연결 상태 줄(PIN 입력·다시 찾기·플레이어 선택)·음악 소스·FWPlayer 플레이리스트. 폴더: 소스 루트 경로는 **빈 문자열 `""`**(FWPlayerRemote 코드 확인), 폴더/오디오 행, 곡 탭=그 폴더에서 여기부터 재생(`setQueue`), ⋯ 메뉴와 스와이프는 다른 목록과 같은 모양(지금 재생/여기부터 재생/다음에 재생/대기열에 추가), 폴더 전체 재생. **대기열 버튼**은 파일 재생 중이면 `FilesQueueView`(FWPlayer 대기열, 삭제·이동·모두 지우기 바로 반영).
+- **프로토콜 호환**: JSON 에는 타입 이름이 들어가지 않고 케이스·필드 이름만 쓰이므로 `FW` 접두사를 붙여도 FWPlayer 와 통신이 같다고 판단했고, 테스트(`FWMappingTests`)로 케이스 이름과 옛 플레이어 호환(새 필드 누락)을 확인합니다. FWPlayer 가 프로토콜 버전(`fwRemoteProtocolVersion`, 현재 13)을 올리면 `FWProtocol.swift` 도 같은 내용으로 갱신해야 하고, 버전이 다르면 화면에 안내문이 뜹니다.
+
+### 9.3 확인 순서 (사용자에게 안내한 것)
+아이패드에 FWPlayer 실행·SMB 공유 등록, 아이폰은 build 100:
+① 보관함 → 외장하드(파일) → "FWPlayer 연결됨"(PIN 필요하면 FWPlayer 화면의 PIN) ② 음악 소스 목록 ③ 폴더 탐색·곡 탭 재생(Now Playing 열림) ④ 재생 화면 정보·버튼이 FWPlayer 를 조종 ⑤ 파일↔Apple Music 전환 시 반대쪽이 멈춤 ⑥ 파일 재생 중 대기열 버튼이 FWPlayer 대기열.
+문제 시 **연결 진단의 아이폰 로그 `[FWPlayer]`, `[엔진]` 줄**과 막힌 단계를 받습니다. FWPlayer 커밋 메시지에 "fixed-PIN … enter 4822 once" 라는 문구가 있었으나 **확인하지 않았습니다**(PIN 은 FWPlayer 화면에 표시된다고 문서에 있음).
+
+### 9.4 아직 안 한 것 / 다음 계획
+1. **곡 탭 시 파일 대기열 유지**: Apple Music 쪽의 "새 곡 맨 앞, 듣던 곡과 기존 대기열 뒤로"를 파일에도. 후보 방식은 `playNext([새 곡, 듣던 곡])` 후 `next`(듣던 곡은 `FWMapping.queueTrack(from:)` 로 다시 만듦). **FWPlayer 의 `playNext` 다곡 순서와 `clearQueue` 가 지금 곡을 멈추는지 미확인** — FWPlayer 소스(`AudioPlayer.swift` 의 `playNext`, `clearQueue`, `next`)와 FWPlayerRemote 화면 코드를 먼저 확인할 것.
+2. 파일 쪽 **재생한 곡**(FWPlayer `state.history`, 최근순)과 이전 곡. FWPlayer `previous` 는 대기열 안에서 한 칸 위(3초 넘게 들었으면 처음부터, **첫 곡에서는 마지막 곡으로 돌아감**)이고, 재생한 곡 목록은 별개입니다.
+3. 파일 대기열을 **플레이리스트로 저장**(`createPlaylist`), 외장하드 **검색**(`search` 명령, 응답 `searchResults` 는 지금 클라이언트가 무시), **즐겨찾기**(`toggleFavorite`).
+4. **볼륨 잠금**: DoP/비트퍼펙트 재생 중 PhoneToPad 볼륨 슬라이더를 잠그기(지금은 값만 FWPlayer 로 보냄). 시스템 볼륨을 최대로 올리는 주체(사용자 수동 vs PhoneToPad 의 기존 볼륨 명령)는 미확정.
+5. **DAC 샘플레이트 확인 표시**: FWPlayer `PlaybackState` 에는 `audioFormat` 한 줄뿐이라 DAC 가 실제로 그 속도인지 PhoneToPad 에서 모름. `outputSampleRate`/`isRateMismatched` 선택 필드를 FWPlayer 에 추가해야 함(**FWPlayer push 권한 필요**).
+6. 보관함의 Apple Music 목록 화면들은 아직 아이패드 PhoneToPad 연결(`net.isConnected`)을 기준으로 활성/비활성을 정합니다. 파일만 쓰는 경우의 표시 점검.
+7. 백그라운드 유지 실험 스위치(9.1 질문의 답을 받은 뒤), 앨범/아티스트 보기(FWPlayer 가 태그 색인을 만들어 보내야 해서 큰 작업), README 갱신.
+8. 사용자에게 아직 묻지 않았거나 답을 못 받은 것: 아이패드 기종(Lightning/USB-C), SMB 를 둘 장치, 두 엔진 대기열을 위 스위치로 전환할지 활성 엔진만 보일지(활성 엔진만이 기본), 앱 하나 통합(B안)을 장기적으로 원하는지.
+
+### 9.5 주의
+- 구현 직후라 **기기 동작은 전혀 확인되지 않았습니다.** CI(컴파일·단위 테스트)만 통과.
+- FWPlayer 통신은 **암호화가 없는 LAN TCP + PIN** 입니다(FWPlayer 쪽 코드에서 암호화 키워드를 찾지 못함). 가정용 전제입니다.
+- 목록은 **폴더 단위**입니다(FWPlayer 가 목록에 이름·폴더 여부·크기만 보냄. 곡 정보·앨범아트는 재생한 곡에만 옴).
+- GPL v2 DST 디코더는 FWPlayer 에만 있고 PhoneToPad 에는 들어가지 않았습니다(A안의 장점).
+
+## 10. 빠른 시작
 
 ```
 cd /home/user/PhoneToPad
