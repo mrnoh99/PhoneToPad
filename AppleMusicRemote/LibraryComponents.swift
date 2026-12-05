@@ -139,11 +139,26 @@ struct LibraryRow: View {
     var duration: Double? = nil
     var leading: Leading
     var highlight: Color? = nil
-    /// 즐겨찾기(좋아하는 음악)한 곡이면 노란 별을 표시한다
+    /// 즐겨찾기(좋아하는 음악)한 곡이면 맨 앞에 노란 별을 표시한다
     var favorite: Bool = false
+    /// true 면 즐겨찾기가 아닌 곡에도 별 자리를 비워 두어, 별이 있는 줄과 없는 줄의 글자 시작 위치가 같게 한다
+    var favoriteSlot: Bool = false
 
     var body: some View {
         HStack(spacing: 12) {
+            if favoriteSlot || favorite {
+                Group {
+                    if favorite {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("즐겨찾기")
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 12)
+            }
             leadingView
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -155,12 +170,6 @@ struct LibraryRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if favorite {
-                Image(systemName: "star.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.yellow)
-                    .accessibilityLabel("즐겨찾기")
-            }
             if let d = duration {
                 Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60))
                     .font(.caption.monospacedDigit())

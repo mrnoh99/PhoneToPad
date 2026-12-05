@@ -343,13 +343,18 @@ final class MusicLibraryProvider {
     /// 전체 앨범(제목순). 썸네일은 화면에 보일 때 따로 받는다.
     /// 그룹(앨범/아티스트)별 가장 최근 추가일 — 곡 전체를 한 번만 훑어 구한다.
     /// 그룹마다 곡 목록을 따로 조회하던 방식(앨범 3400개에서 18~21초)보다 훨씬 빠르다.
-    private func recentGroups(groupID: (MPMediaItem) -> UInt64)
+    private func recentGroups(groupProperty: String)
         -> [(id: UInt64, item: MPMediaItem, added: Date, count: Int)] {
         var best: [UInt64: (item: MPMediaItem, added: Date, count: Int)] = [:]
         for song in MPMediaQuery.songs().items ?? [] {
-            let gid = groupID(song)
+            // 속성을 하나씩 읽으면 곡마다 보관함 조회가 두 번 일어나므로, 한 번에 읽는다(곡 수만 번 반복되는 비용)
+            var gid: UInt64 = 0
+            var added = Date.distantPast
+            song.enumerateValues(forProperties: [groupProperty, MPMediaItemPropertyDateAdded]) { property, value, _ in
+                if property == groupProperty { gid = (value as? NSNumber)?.uint64Value ?? 0 }
+                else if property == MPMediaItemPropertyDateAdded { added = (value as? Date) ?? .distantPast }
+            }
             guard gid != 0 else { continue }
-            let added = song.dateAdded
             if var current = best[gid] {
                 current.count += 1
                 if added > current.added { current.added = added; current.item = song }
@@ -365,7 +370,7 @@ final class MusicLibraryProvider {
     /// 앨범은 기본이 제목순. 아티스트순 / 최근 추가순(앨범 안 곡 중 가장 최근에 추가된 날짜)도 지원.
     private func albumLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
         if sort == .recent {
-            return recentGroups(groupID: { $0.albumPersistentID }).map { g in
+            return recentGroups(groupProperty: MPMediaItemPropertyAlbumPersistentID).map { g in
                 LibraryItem(id: String(g.id), title: g.item.albumTitle ?? "알 수 없는 앨범",
                             subtitle: g.item.albumArtist ?? g.item.artist, count: g.count)
             }
@@ -400,7 +405,7 @@ final class MusicLibraryProvider {
     /// 아티스트는 기본이 이름순. 최근 추가순(아티스트의 곡 중 가장 최근에 추가된 날짜)도 지원.
     private func artistLibraryItems(sort: LibrarySort = .title) -> [LibraryItem] {
         if sort == .recent {
-            return recentGroups(groupID: { $0.artistPersistentID }).map { g in
+            return recentGroups(groupProperty: MPMediaItemPropertyArtistPersistentID).map { g in
                 LibraryItem(id: String(g.id), title: g.item.artist ?? "알 수 없는 아티스트",
                             subtitle: "\(g.count)곡", count: g.count)
             }

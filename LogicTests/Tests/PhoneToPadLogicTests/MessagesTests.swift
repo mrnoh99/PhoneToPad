@@ -160,4 +160,13 @@ final class MessagesTests: XCTestCase {
         let old = #"{"category":"albumLibrary","sort":"recent"}"#
         XCTAssertNil(try JSONDecoder().decode(LibraryRequest.self, from: Data(old.utf8)).limit)
     }
+
+    func testHomeRecentRequestIsStable() throws {
+        // 홈 '최근 추가' 요청은 디스크 캐시 키로도 쓰이므로 값이 바뀌면 안 된다
+        XCTAssertEqual(LibraryRequest.homeRecent.category, .albumLibrary)
+        XCTAssertEqual(LibraryRequest.homeRecent.sort, .recent)
+        XCTAssertEqual(LibraryRequest.homeRecent.limit, 20)
+        XCTAssertEqual(LibraryRequest.homeRecent, LibraryRequest.browse(.albumLibrary, sort: .recent, limit: 20))
+        XCTAssertEqual(try roundTrip(LibraryRequest.homeRecent), LibraryRequest.homeRecent)
+    }
 }

@@ -886,7 +886,7 @@ struct TrackList: View {
                                 LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
                                            leading: leading(for: item, index: index, current: current),
                                            highlight: current ? accent : nil,
-                                           favorite: app.isFavorite(item.favoriteStoreID))
+                                           favorite: app.isFavorite(item.favoriteStoreID), favoriteSlot: true)
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item)
@@ -1177,6 +1177,16 @@ private struct FullAlbumInlineList: View {
                         HStack(spacing: 0) {
                         Button { Haptics.light(); if playable { onPlay(tr) } } label: {
                             HStack(spacing: 12) {
+                                // 별(즐겨찾기)은 맨 앞. 자리는 항상 비워 두어 번호 정렬을 유지한다
+                                Group {
+                                    if app.isFavorite(tr.storeID) {
+                                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
+                                            .accessibilityLabel("즐겨찾기")
+                                    } else {
+                                        Color.clear
+                                    }
+                                }
+                                .frame(width: 12)
                                 Text(tr.number.map { "\($0)" } ?? "\(idx + 1)")
                                     .font(.callout.monospacedDigit())
                                     .foregroundStyle(cur ? accent : .secondary)
@@ -1186,10 +1196,6 @@ private struct FullAlbumInlineList: View {
                                     .foregroundStyle(cur ? accent : .white)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
-                                if app.isFavorite(tr.storeID) {
-                                    Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
-                                        .accessibilityLabel("즐겨찾기")
-                                }
                                 if let flags = inLibrary, idx < flags.count, !flags[idx] {
                                     Image(systemName: "icloud").font(.caption2).foregroundStyle(.tertiary)
                                         .accessibilityLabel("보관함에 없는 곡")

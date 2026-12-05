@@ -12,7 +12,7 @@ struct LibraryHome: View {
     static let pink = Color(red: 0.98, green: 0.17, blue: 0.33)
 
     /// 앨범 3000여 개 전체가 아니라 그리드에 쓸 20개만 요청한다(응답이 작고 빠르다)
-    private let recentRequest = LibraryRequest.browse(.albumLibrary, sort: .recent, limit: 20)
+    private let recentRequest = LibraryRequest.homeRecent
     private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
     private static let categories: [(category: LibraryCategory, icon: String, title: String)] = [
         (.playlists, "music.note.list", "플레이리스트"),

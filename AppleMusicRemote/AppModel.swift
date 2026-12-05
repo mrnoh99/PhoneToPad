@@ -199,6 +199,12 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("library.\(category.rawValue).cache.json")
     }
 
+    /// 홈 '최근 추가' 그리드 전용 캐시 파일
+    private static var homeRecentCacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("library.home.recent.cache.json")
+    }
+
     /// 마지막으로 받은 전체 목록(플레이리스트·앨범·아티스트·곡)을 디스크에서 불러온다.
     private func loadCachedLists() {
         for cat in LibraryCategory.browsable {
@@ -209,10 +215,23 @@ final class AppModel: ObservableObject {
             libraryLists[req] = list
             staleCachedRequests.insert(req)
         }
+        // 홈 '최근 추가': 앱을 켜면 이전 결과를 바로 보여 주고, 연결되면 새로 받아 갱신한다
+        if let url = Self.homeRecentCacheURL, let data = try? Data(contentsOf: url),
+           let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
+           list.request == .homeRecent, list.error == nil, !list.items.isEmpty {
+            libraryLists[.homeRecent] = list
+            staleCachedRequests.insert(.homeRecent)
+        }
     }
 
     private func saveCachedList(_ list: LibraryListMessage) {
         let req = list.request
+        if req == .homeRecent, list.error == nil, !list.items.isEmpty, let url = Self.homeRecentCacheURL {
+            DispatchQueue.global(qos: .utility).async {
+                if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+            }
+            return
+        }
         guard req.collectionID == nil, req.current != true, req.sort == nil, req.limit == nil,
               LibraryCategory.browsable.contains(req.category),
               list.error == nil, !list.items.isEmpty, let url = Self.cacheURL(req.category) else { return }

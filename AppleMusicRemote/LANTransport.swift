@@ -253,13 +253,13 @@ final class LANTransport {
         }
     }
 
-    /// 5초 안에 인증(hello 교환)이 끝나지 않으면 끊는다(PIN 불일치·무응답).
+    /// 8초 안에 인증(hello 교환)이 끝나지 않으면 끊는다(PIN 불일치·무응답). 상대 기기가 잠깐 바쁜 경우도 있어 5초는 짧았다.
     private func armHelloTimeout(_ conn: NWConnection) {
         let gen = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak conn] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak conn] in
             guard let self, let conn, gen == self.generation,
                   conn === self.connection, !self.isReady else { return }
-            self.setStatus("인증 시간 초과 — 두 기기의 PIN 이 같은지 확인하세요")
+            self.setStatus("인증 응답 없음 — PIN 불일치이거나 상대 기기가 바쁜 중일 수 있습니다(자동 재시도)")
             self.drop(conn, notify: true)
         }
     }

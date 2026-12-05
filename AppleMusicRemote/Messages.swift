@@ -164,6 +164,9 @@ struct LibraryRequest: Codable, Hashable {
     /// 정렬한 뒤 앞에서부터 이 개수만 보낸다(홈의 '최근 추가' 그리드처럼 일부만 필요할 때). nil 이면 전부.
     var limit: Int? = nil
 
+    /// 보관함 첫 화면의 '최근 추가' 그리드 요청(앨범 최근 추가순 20개). 디스크에도 저장해 앱을 켜면 바로 보이게 한다.
+    static let homeRecent = LibraryRequest(category: .albumLibrary, sort: .recent, limit: 20)
+
     /// 전체 목록 요청. 기본 정렬(제목)은 nil 로 정규화해 캐시 키·디스크 캐시와 같게 둔다.
     static func browse(_ category: LibraryCategory, sort: LibrarySort = .title, limit: Int? = nil) -> LibraryRequest {
         LibraryRequest(category: category, sort: sort == .title ? nil : sort, limit: limit)
