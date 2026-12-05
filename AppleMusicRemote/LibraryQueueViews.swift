@@ -143,6 +143,7 @@ struct QueueView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
             }
             .onAppear { app.sendCommand(.requestQueue) }
+            .onDisappear { app.flushQueueEdit() }
         }
         .presentationDetents([.large])
     }

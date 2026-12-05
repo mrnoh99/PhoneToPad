@@ -945,9 +945,9 @@ final class MusicLibraryProvider {
         return true
     }
 
-    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐의 '지금 곡 뒤'만 새로 짠다.
-    /// 지금 곡은 건드리지 않아 재생이 끊기지 않는다(변경 가능한 큐 트랜잭션으로 뒤 항목을 지우고 새 순서로 다시 넣는다).
-    /// 트랜잭션이 실패하면 지금 곡부터 큐를 다시 만들고 재생 위치를 복원하는 방식으로 대신한다(이때는 소리가 잠깐 끊길 수 있다).
+    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐를 지금 곡부터 새로 짠다.
+    /// systemMusicPlayer 에는 항목 삭제·이동 API 가 없고(변경 가능한 큐 트랜잭션은 앱 전용 플레이어에만 있다),
+    /// 큐를 다시 만들면 지금 곡이 잠깐 멈칫한다. 재생 위치를 복원해 끊김을 줄이고, 같은 큐면 아무것도 하지 않는다.
     /// 메인 스레드에서 호출.
     func setQueueOrder(_ ids: [String]) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized, let cur = player.nowPlayingItem else { return false }
@@ -956,24 +956,9 @@ final class MusicLibraryProvider {
                                          storeID: (store.isEmpty || store == "0") ? nil : store)
         guard let newQueue = QueueLogic.applying(order: ids, to: managedQueue, cur: current),
               let start = QueueLogic.index(of: current, in: newQueue) else { return false }
-        let upcoming = Array(newQueue[start...])
-        let after = Array(upcoming.dropFirst())
-        let descriptors = makeDescriptors(after)
-        let currentIndex = player.indexOfNowPlayingItem
+        if newQueue == managedQueue { return true }   // 바뀐 것이 없으면 재생을 건드리지 않는다
         managedQueue = newQueue
-
-        player.perform(queueTransaction: { mutable in
-            let items = mutable.items
-            if currentIndex >= 0, currentIndex + 1 < items.count {
-                for item in items[(currentIndex + 1)...] { mutable.remove(item) }
-            }
-            // 지금 곡 바로 뒤에 넣으므로 뒤쪽 구간부터 넣어야 최종 순서가 맞는다
-            for d in descriptors.reversed() { mutable.insert(d, after: cur) }
-        }, completionHandler: { [weak self] _, error in
-            guard let error else { return }
-            AppLog.shared.add("대기열", "큐 편집 실패 — 큐를 다시 만듭니다: \(error)")
-            DispatchQueue.main.async { self?.rebuildQueue(current: cur, upcoming: upcoming) }
-        })
+        rebuildQueue(current: cur, upcoming: Array(newQueue[start...]))
         return true
     }
 
