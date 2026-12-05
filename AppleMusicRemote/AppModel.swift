@@ -613,6 +613,18 @@ final class AppModel: ObservableObject {
     }
 
     /// 라이브러리 항목을 아이패드에서 재생하고 Now Playing 탭으로 돌아간다.
+    /// 이전 곡 버튼. 곡을 3초 넘게 들었으면 지금 곡을 처음부터 다시 재생하고, 아니면 이미 재생한 곡 목록을 거슬러 올라간다.
+    /// (연달아 눌러 계속 거슬러 올라갈 수 있다. 재생한 곡이 없으면 시스템의 이전 곡 동작을 쓴다.)
+    func stepBack() {
+        let player = MPMusicPlayerController.systemMusicPlayer
+        if player.currentPlaybackTime > 3, !library.justSteppedBack {
+            player.skipToBeginning()
+            return
+        }
+        if library.playPreviousFromHistory() { return }
+        music.prev()
+    }
+
     /// 지정한 곡들을 이 순서의 재생 큐로 만들어 첫 곡부터 재생한다('지금 재생' / '여기서부터 재생').
     func playEntries(_ entries: [QueueEntry]) {
         guard !entries.isEmpty else { return }
@@ -679,7 +691,7 @@ final class AppModel: ObservableObject {
         case .pause:      music.pause()
         case .playPause:  music.togglePlayPause()
         case .next:       music.next()
-        case .prev:       music.prev()
+        case .prev:       stepBack()
         // 볼륨 명령은 실제 반영 후 volume.onVolumeApplied → publishSoon 으로 전송됨
         case .volumeUp:   volume.changeVolume(by: 0.0625)
         case .volumeDown: volume.changeVolume(by: -0.0625)

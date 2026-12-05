@@ -1045,6 +1045,31 @@ final class MusicLibraryProvider {
         lastNow = entry
     }
 
+    /// 직전에 '이전 곡'으로 거슬러 올라간 시각(연달아 누를 때 현재 재생 위치가 아직 갱신되지 않은 것을 감안하려고)
+    private var lastBackJump = Date.distantPast
+    var justSteppedBack: Bool { Date().timeIntervalSince(lastBackJump) < 2.5 }
+
+    /// 이전 곡 버튼: 재생한 곡 목록의 가장 최근 곡으로 거슬러 올라가 재생한다.
+    /// 지금 곡과 그 뒤 대기열은 새로 재생하는 곡 뒤에 그대로 이어 붙여서, 되돌아간 곡이 끝나면 방금 떠난 곡부터 다시 이어진다.
+    /// 재생한 곡이 없으면 false(호출한 쪽이 처음부터 다시 재생 등으로 대신한다).
+    func playPreviousFromHistory() -> Bool {
+        guard let previous = history.last else { return false }
+        var rest: [QueueEntry] = []
+        if let cur = player.nowPlayingItem {
+            let store = cur.playbackStoreID
+            let current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                             storeID: (store.isEmpty || store == "0") ? nil : store)
+            if let idx = QueueLogic.index(of: current, in: managedQueue) { rest = Array(managedQueue[idx...]) }
+        }
+        let entries = [previous] + rest
+        history.removeLast()
+        // 떠나는 곡은 대기열에 다시 들어가므로 '재생한 곡'에 넣지 않는다
+        lastNow = nil
+        lastBackJump = Date()
+        AppLog.shared.add("대기열", "이전 곡으로 — \(previous.title) (재생한 곡 \(history.count)곡 남음)")
+        return play(PlayLibraryRequest(category: .songLibrary, queue: entries))
+    }
+
     /// 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김). 대기열 쪽은 다른 편집처럼 곡이 넘어갈 때 적용된다.
     func clearQueue() {
         history = []

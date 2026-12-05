@@ -234,7 +234,7 @@ struct PlayerView: View {
 
     private func transport(playIcon: CGFloat, sideIcon: CGFloat) -> some View {
         HStack(spacing: 0) {
-            transportButton("backward.fill", size: sideIcon) { music.prev() }
+            transportButton("backward.fill", size: sideIcon) { app.stepBack() }
             Spacer(minLength: 0)
             transportButton(isPlaying ? "pause.fill" : "play.fill", size: playIcon) {
                 playOverride = !isPlaying
