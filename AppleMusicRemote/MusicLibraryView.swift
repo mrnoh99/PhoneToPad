@@ -110,9 +110,9 @@ struct MiniPlayerBar: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
             .contentShape(Rectangle())
             // 연결이 끊기면 흐리게 + 아이콘 — 마지막 곡 정보가 지금 상태처럼 보이지 않게
-            .opacity(net.isConnected ? 1 : 0.5)
+            .opacity(app.engineConnected(net) ? 1 : 0.5)
             .overlay(alignment: .topTrailing) {
-                if !net.isConnected {
+                if !app.engineConnected(net) {
                     Image(systemName: "wifi.slash")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.orange)
@@ -144,6 +144,9 @@ struct MusicLibraryView: View {
                 // 분류(플레이리스트·아티스트·앨범·곡) → 목록 화면
                 .navigationDestination(for: LibraryCategory.self) { category in
                     LibraryCategoryScreen(app: app, net: net, category: category, path: $path)
+                }
+                .navigationDestination(for: FilesRoute.self) { route in
+                    FilesRouteView(app: app, fw: app.fw, route: route)
                 }
                 .navigationDestination(for: CurrentAlbumRef.self) { _ in
                     CurrentAlbumView(app: app, net: net, thumbs: app.thumbs, searchText: "")

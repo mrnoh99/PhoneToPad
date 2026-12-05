@@ -57,6 +57,12 @@ final class AppModel: ObservableObject {
     }
     /// 리모컨 측에서 표시할, 플레이어가 보내온 현재 곡 정보
     @Published var nowPlaying: NowPlayingMessage?
+    /// 지금 재생을 맡은 엔진. 재생 화면·미니 플레이어는 이쪽의 정보를 보여 주고 버튼도 이쪽으로 간다.
+    @Published var activeEngine: PlaybackEngine = .appleMusic
+    /// 아이패드의 FWPlayer(외장하드 파일 재생)와의 연결
+    let fw = FWPlayerClient()
+    /// 사용자가 엔진을 직접 바꾼 직후에는 옛 상태가 늦게 도착해 되돌리지 않도록 잠시 자동 전환을 막는다
+    var engineGuardUntil = Date.distantPast
     /// 현재 앨범아트에서 추출한 포인트 컬러(곡이 바뀌면 액센트가 바뀜). 아트 없으면 흰색.
     @Published var accent: Color = .white
     /// 제어할 음악 앱 (Music / Classical)
@@ -255,6 +261,7 @@ final class AppModel: ObservableObject {
             multipeer.start(role: .player, code: pairingCode)
             music.requestAuthAndStart()
         case .remote:
+            fw.start()   // 이미 찾는 중이면 아무것도 하지 않는다
             guard !multipeer.isActive else { return }
             multipeer.start(role: .remote, code: pairingCode)
         case .unset:
@@ -297,6 +304,7 @@ final class AppModel: ObservableObject {
                 music.invalidateAndRefresh()
             }
         case .remote:
+            fw.appDidBecomeActive()
             // wakeUp 이 비동기라 연결 확인을 잠시 뒤에 한다
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 guard let self, self.multipeer.isConnected else { return }
@@ -380,6 +388,12 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 var np = np
+                // 외장하드(파일)를 재생 중이면 Apple Music 쪽 정보로 화면을 덮어쓰지 않는다.
+                // 단, Apple Music 이 실제로 재생 중이라고 알려 오면(아이패드에서 직접 시작한 경우 등) 엔진을 되돌린다.
+                if self.activeEngine == .files {
+                    guard np.isPlaying, Date() >= self.engineGuardUntil else { return }
+                    self.activeEngine = .appleMusic
+                }
                 if Date() < self.optimisticPlayUntil { np.isPlaying = self.optimisticPlaying }
                 self.lastNowPlayingAt = Date()
                 // 앨범아트는 해시로 온다: 캐시에 있으면 즉시 채우고, 없으면 따로 요청(도착하면 채움)
@@ -401,7 +415,7 @@ final class AppModel: ObservableObject {
         // 리모컨: 진행 위치 수신 → 보간용 기준값 저장
         multipeer.onPosition = { [weak self] pos in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.activeEngine == .appleMusic else { return }
                 var pos = pos
                 if Date() < self.optimisticPlayUntil { pos.isPlaying = self.optimisticPlaying }
                 self.playback = pos
@@ -483,6 +497,26 @@ final class AppModel: ObservableObject {
                 self.startPositionUpdates()
             }
             .store(in: &cancellables)
+        wireFilesBridge()
+    }
+
+    /// FWPlayer 의 상태·앨범아트가 바뀌면 파일 재생 중인 화면을 갱신한다(@Published 는 값이 바뀌기 직전에 알리므로 한 박자 뒤에 읽는다)
+    private func wireFilesBridge() {
+        fw.$state
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
+            .store(in: &cancellables)
+        fw.$artworkByTrack
+            .dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.applyFilesNowPlayingIfActive() } }
+            .store(in: &cancellables)
+        fw.$status
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
+        fw.$catalogByTrack
+            .dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.applyFilesNowPlayingIfActive() } }
+            .store(in: &cancellables)
     }
 
     // MARK: - 역할 시작
@@ -496,9 +530,12 @@ final class AppModel: ObservableObject {
     func startRemote() {
         role = .remote
         multipeer.start(role: .remote, code: pairingCode)
+        fw.start()   // 같은 와이파이의 FWPlayer(외장하드 재생)도 찾는다
     }
 
     func resetRole() {
+        fw.stop()
+        activeEngine = .appleMusic
         multipeer.stop()
         stopPositionUpdates()
         nowPlaying = nil
@@ -520,6 +557,8 @@ final class AppModel: ObservableObject {
     private static let userCommands: Set<RemoteCommand> =
         [.play, .pause, .playPause, .next, .prev, .toggleRepeat, .toggleShuffle]
     func sendCommand(_ c: RemoteCommand) {
+        // 외장하드(파일)를 재생 중이면 재생 관련 명령은 FWPlayer 로 보낸다
+        if role == .remote, activeEngine == .files, routeToFiles(c) { return }
         // 연결이 없으면 조용히 사라지지 않고 바로 알린다(재생·이동·반복·셔플 같은 사용자 조작만)
         if Self.userCommands.contains(c) {
             guard requireConnection() else { return }
@@ -532,12 +571,21 @@ final class AppModel: ObservableObject {
     /// final == false: 드래그 중간값(unreliable, 에코 없음). true: 손을 뗀 최종값(reliable, 정확한 상태 에코).
     func sendVolume(_ v: Float, final: Bool = true) {
         if final { Haptics.light() }
+        if role == .remote, activeEngine == .files {
+            // FWPlayer 가 비트퍼펙트·DSD(DoP) 중이면 앱 볼륨을 100% 로 고정하므로, 그 판단은 FWPlayer 에 맡기고 값만 보낸다
+            fw.setVolume(Double(v))
+            return
+        }
         multipeer.send(Packet(command: CommandMessage(command: .setVolume, volume: v, quiet: final ? nil : true)),
                        reliable: final)
     }
 
     /// 진행바 드래그 → 구간 이동. 플레이어는 로컬에서 직접 이동, 리모컨은 명령 전송.
     func sendSeek(to time: Double) {
+        if role == .remote, activeEngine == .files {
+            fw.seek(to: time)
+            return
+        }
         if role == .player {
             MPMusicPlayerController.systemMusicPlayer.currentPlaybackTime = time
             sendPosition()
@@ -549,7 +597,7 @@ final class AppModel: ObservableObject {
     // MARK: - 리모컨: 가사
 
     /// 곡이 바뀌면 가사를 다시 찾는다: 곡 내장 가사 → LRCLIB.
-    private func updateLyrics(for np: NowPlayingMessage) {
+    func updateLyrics(for np: NowPlayingMessage) {
         guard role == .remote, !np.title.isEmpty, np.title != "재생 중인 곡 없음" else { return }
         let key = LyricsService.key(title: np.title, artist: np.artist)
 
@@ -665,6 +713,7 @@ final class AppModel: ObservableObject {
     }
 
     func playLibrary(_ request: PlayLibraryRequest, showNowPlaying: Bool = true) {
+        prepareAppleMusicEngine()
         multipeer.send(Packet(command: CommandMessage(command: .playLibrary, play: request)))
         // 새 곡 정보가 올 때까지 이전 곡이 그대로 보이지 않도록 '재생 준비 중' 으로 표시한다.
         awaitingPlayback = true
@@ -1006,7 +1055,7 @@ final class AppModel: ObservableObject {
     private var lastArtwork: Data?
 
     /// 앨범아트의 평균색을 구해 채도/밝기를 보정한 포인트 컬러로 갱신. 아트 없으면 흰색.
-    private func updateAccent(from data: Data?) {
+    func updateAccent(from data: Data?) {
         guard data != lastArtwork else { return }   // 아트가 그대로면 스킵
         lastArtwork = data
         let color = data.flatMap { Self.dominantColor(from: $0) } ?? .white

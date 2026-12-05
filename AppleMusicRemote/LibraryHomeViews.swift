@@ -35,6 +35,10 @@ struct LibraryHome: View {
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 58)
                 }
+                // 외장하드(파일): 아이패드의 FWPlayer 가 읽는 SMB 공유·폴더
+                NavigationLink(value: FilesRoute.root) { row(icon: "externaldrive.fill", title: "외장하드(파일)") }
+                    .buttonStyle(.plain)
+                Divider().padding(.leading, 58)
                 NavigationLink(value: CurrentAlbumRef()) { row(icon: "waveform", title: "현재 재생 중인 앨범") }
                     .buttonStyle(.plain)
                     .disabled(!net.isConnected)

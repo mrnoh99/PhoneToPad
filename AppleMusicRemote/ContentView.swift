@@ -22,6 +22,7 @@ struct ContentView: View {
         // 앱이 다시 활성화되면(백그라운드/잠금 복귀) 끊긴 연결을 재시도한다.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.onBecomeActive() }
+            if phase == .background, app.role == .remote { app.fw.appDidEnterBackground() }
         }
     }
 

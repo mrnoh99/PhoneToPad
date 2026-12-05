@@ -25,8 +25,11 @@ struct RemoteControlView: View {
         return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
 
+    /// 지금 조종하는 엔진(Apple Music 은 아이패드 PhoneToPad, 외장하드 재생은 FWPlayer)과 연결돼 있는지
+    private var linked: Bool { app.engineConnected(net) }
+
     private var statusColor: Color {
-        if net.isConnected { return .green }
+        if linked { return .green }
         if net.statusDetail.contains("연결 중") || net.statusDetail.contains("발견")
             || net.statusDetail.contains("검색") || net.statusDetail.contains("다시") { return .orange }
         return .red
@@ -73,7 +76,11 @@ struct RemoteControlView: View {
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
         .sheet(isPresented: $showQueue) {
-            QueueView(app: app, title: "재생 대기열", items: []) { _, _ in }
+            if app.activeEngine == .files {
+                FilesQueueView(app: app, fw: app.fw)
+            } else {
+                QueueView(app: app, title: "재생 대기열", items: []) { _, _ in }
+            }
         }
         .onChange(of: app.nowPlaying?.volume) { _, newValue in
             if let v = newValue, !draggingVolume { volume = v }
@@ -99,7 +106,7 @@ struct RemoteControlView: View {
         let colWidth: CGFloat = geo.size.width > 600 ? 600 : 520
 
         return VStack(spacing: compact ? 12 : 20) {
-            if !net.isConnected { disconnectedBanner }
+            if !linked { disconnectedBanner }
             Spacer(minLength: 0)
             artwork(size: artFull)
             titleRow
@@ -125,7 +132,7 @@ struct RemoteControlView: View {
         return HStack(spacing: 52) {
             artwork(size: artSize)
             VStack(spacing: 26) {
-                if !net.isConnected { disconnectedBanner }
+                if !linked { disconnectedBanner }
                 Spacer(minLength: 0)
                 titleRow
                 ProgressBar(app: app, accent: .white)
@@ -205,6 +212,7 @@ struct RemoteControlView: View {
                 Button { showDetail = true } label: { Label("상세 정보", systemImage: "info.circle") }
                 Button { showLyrics = true } label: { Label("가사", systemImage: "quote.bubble") }
                 Button { app.openCurrentAlbum() } label: { Label("앨범으로 이동", systemImage: "square.stack") }
+                    .disabled(app.activeEngine == .files)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .bold))
@@ -212,7 +220,7 @@ struct RemoteControlView: View {
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Color.white.opacity(0.18)))
             }
-            .disabled(!net.isConnected)
+            .disabled(!linked)
         }
     }
 
@@ -239,8 +247,8 @@ struct RemoteControlView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 28)
-        .disabled(!net.isConnected)
-        .opacity(net.isConnected ? 1 : 0.4)
+        .disabled(!linked)
+        .opacity(linked ? 1 : 0.4)
     }
 
     private func transportButton(_ system: String, size: CGFloat, action: @escaping () -> Void) -> some View {
@@ -268,8 +276,8 @@ struct RemoteControlView: View {
             lastVolumeSend = Date()
             app.sendVolume(v, final: false)
         }
-        .disabled(!net.isConnected)
-        .opacity(net.isConnected ? 1 : 0.4)
+        .disabled(!linked)
+        .opacity(linked ? 1 : 0.4)
     }
 
     // MARK: - 하단: 가사 / 출력(아이패드) / 대기열
@@ -283,6 +291,8 @@ struct RemoteControlView: View {
             }
         }
         .buttonStyle(.plain)
+        .disabled(app.activeEngine == .files)
+        .opacity(app.activeEngine == .files ? 0.35 : 1)
         .foregroundStyle(.white.opacity(hasTrack ? 0.85 : 0.35))
         .disabled(!hasTrack)
         .accessibilityLabel("앨범으로 이동")
@@ -318,16 +328,18 @@ struct RemoteControlView: View {
     /// 출력 경로 — AirPlay 가 아니라 "아이패드 Music → USB DAC(SACD 30n)" 임을 나타낸다.
     private var outputButton: some View {
         Menu {
-            Text(net.isConnected
-                 ? "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)"
-                 : "아이패드(플레이어) 연결 안 됨")
-            if net.isConnected {
+            Text(linked
+                 ? (app.activeEngine == .files
+                    ? "출력: 아이패드 FWPlayer(외장하드 파일) → USB DAC (Marantz SACD 30n)"
+                    : "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)")
+                 : (app.activeEngine == .files ? "아이패드의 FWPlayer 연결 안 됨" : "아이패드(플레이어) 연결 안 됨"))
+            if linked {
                 ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0) }
             }
-            if net.isConnected, !net.connectedPeerNames.isEmpty {
+            if app.activeEngine == .appleMusic, net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
             }
-            if net.isConnected, !net.netSummaryLines.isEmpty {
+            if app.activeEngine == .appleMusic, net.isConnected, !net.netSummaryLines.isEmpty {
                 Divider()
                 ForEach(net.netSummaryLines, id: \.self) { Text($0) }
             }
@@ -337,12 +349,12 @@ struct RemoteControlView: View {
             Button(role: .destructive) { app.resetRole() } label: { Label("역할 변경", systemImage: "arrow.left.arrow.right") }
         } label: {
             VStack(spacing: 2) {
-                Image(systemName: net.isConnected ? "hifispeaker.2.fill" : "hifispeaker")
+                Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")
                     .font(.system(size: 20))
-                Text(net.isConnected ? (app.nowPlaying?.output?.rateText ?? "iPad") : "연결")
+                Text(linked ? (app.nowPlaying?.output?.rateText ?? (app.activeEngine == .files ? "파일" : "iPad")) : "연결")
                     .font(.system(size: 9, weight: .semibold))
             }
-            .foregroundStyle(net.isConnected ? app.themeAccent : .white.opacity(0.55))
+            .foregroundStyle(linked ? app.themeAccent : .white.opacity(0.55))
         }
     }
 

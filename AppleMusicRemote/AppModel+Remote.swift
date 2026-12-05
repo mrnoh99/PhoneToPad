@@ -8,6 +8,12 @@ extension AppModel {
 
     /// 리모컨에서 연결이 없으면 화면을 바꾸지 않고 토스트로 알린 뒤 false. (플레이어 역할은 항상 true)
     func requireConnection() -> Bool {
+        // 외장하드(파일) 재생 중이면 아이패드 PhoneToPad 가 아니라 FWPlayer 와의 연결을 본다
+        if role == .remote, activeEngine == .files {
+            if fw.isConnected { return true }
+            showToast("⚠️ 아이패드의 FWPlayer와 연결되어 있지 않아 명령을 보내지 못했습니다")
+            return false
+        }
         guard role == .remote, !multipeer.isConnected else { return true }
         showToast("⚠️ 아이패드와 연결되어 있지 않아 명령을 보내지 못했습니다")
         return false
