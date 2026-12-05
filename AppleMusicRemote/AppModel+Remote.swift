@@ -315,11 +315,29 @@ extension AppModel {
         multipeer.send(Packet(command: CommandMessage(command: .setQueueOrder, queueIDs: ids)))
     }
 
+    /// 모두 지우기: 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김). 화면은 먼저 바꾸고 플레이어에 알린다.
+    func clearQueue() {
+        guard requireConnection() else { return }
+        appQueueHistory = []
+        if let cur = QueueLogic.upcoming(appQueue, cur: queueCurrent).first,
+           let updated = QueueLogic.applying(order: [cur.id], to: appQueue, cur: queueCurrent) {
+            appQueue = updated
+        }
+        Haptics.light()
+        AppLog.shared.add("대기열", "모두 지우기 요청")
+        if role == .player {
+            library.clearQueue()
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .clearQueue)))
+    }
+
     /// 플레이어: 앱이 관리하는 대기열을 리모컨에 전송
     func sendQueue() {
         guard role == .player else { return }
         appQueue = library.managedQueue   // 아이패드 화면의 '다음 곡' 미리보기용
-        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue)))
+        appQueueHistory = library.history
+        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue, history: library.history)))
     }
 
     // MARK: - 내 순서 (플레이리스트/앨범 곡 순서)

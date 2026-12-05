@@ -26,6 +26,30 @@ struct QueueView: View {
         return min(max(from + steps, 1), max(managedRows.count - 1, 1))
     }
 
+    /// 대기열 항목의 앨범아트: 보관함 곡은 아이패드 썸네일, 스트리밍 곡은 곡 ID 로 받아 온 앨범아트
+    private func leading(for e: QueueEntry) -> LibraryRow.Leading {
+        e.id.hasPrefix(QueueLogic.storePrefix)
+            ? .catalog(storeID: String(e.id.dropFirst(QueueLogic.storePrefix.count)), store: app.catalogArt)
+            : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note")
+    }
+
+    /// 이미 재생한 곡 행: ☆ · 앨범아트 · 제목/아티스트 · ⋯ (흐리게). 탭하면 그 곡을 지금 재생한다.
+    @ViewBuilder private func historyRow(_ e: QueueEntry) -> some View {
+        let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist, storeID: e.storeID)
+        HStack(spacing: 0) {
+            FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
+            Button {
+                Haptics.light()
+                app.playNow(song, fromHere: { app.playEntries([e]) })
+            } label: {
+                LibraryRow(title: e.title, subtitle: e.artist, leading: leading(for: e))
+                    .opacity(0.6)
+            }
+            .buttonStyle(.plain)
+            TrackMenu(app: app, item: song, onPlayFromHere: { app.playEntries([e]) })
+        }
+    }
+
     /// 한 칸 위/아래로 이동(재생 중인 곡 = 맨 앞은 움직이지 않는다)
     private func moveRow(_ index: Int, by delta: Int) {
         var ids = managedRows.map(\.id)
@@ -96,8 +120,20 @@ struct QueueView: View {
                 .padding(.bottom, 6)
                 .disabled(items.isEmpty)
 
-                if !managedRows.isEmpty {
+                if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
+                    ScrollViewReader { proxy in
                     List {
+                        // 이미 재생한 곡: 현재 곡 위에 오래된 것부터 보여 준다
+                        if !app.appQueueHistory.isEmpty {
+                            Section {
+                                ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { _, e in
+                                    historyRow(e)
+                                }
+                            } header: {
+                                Text("재생한 곡 (\(app.appQueueHistory.count)곡)")
+                            }
+                        }
+                        if !managedRows.isEmpty {
                         Section {
                             ForEach(Array(managedRows.enumerated()), id: \.element.id) { index, e in
                                 let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist)
@@ -182,10 +218,17 @@ struct QueueView: View {
                         } footer: {
                             Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. 오른쪽 ≡ 를 끌어 순서를 바꾸고, 왼쪽으로 밀어 지울 수 있습니다. 바꾼 순서는 지금 곡이 끝나 다음 곡으로 넘어갈 때 적용됩니다. Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
                         }
+                        }   // if !managedRows.isEmpty
                     }
                     .listStyle(.plain)
                     .scrollDisabled(dragID != nil)   // 끄는 동안 목록이 같이 스크롤되지 않게
                     .onPreferenceChange(QueueRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
+                    .onAppear {
+                        // 재생한 곡이 위에 있어도 열 때는 재생 중인 곡이 보이게 한다
+                        guard !app.appQueueHistory.isEmpty, let id = managedRows.first?.id else { return }
+                        DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
+                    }
+                    }   // ScrollViewReader
                 } else if items.isEmpty {
                     LibraryPlaceholder(icon: "music.note.list",
                                        text: "표시할 대기열이 없습니다. 이 앱에서 재생을 시작하거나 '다음에 재생'을 추가하면 여기에 나옵니다. (Music 앱에서 직접 재생한 곡의 대기열은 볼 수 없습니다.)")
@@ -219,18 +262,17 @@ struct QueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
-                if managedRows.count > 1 {
+                if managedRows.count > 1 || !app.appQueueHistory.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("전체 삭제", role: .destructive) { confirmClear = true }
+                        Button("모두 지우기", role: .destructive) { confirmClear = true }
                     }
                 }
             }
-            .confirmationDialog("재생 중인 곡을 뺀 \(max(managedRows.count - 1, 0))곡을 대기열에서 모두 지울까요?",
+            .confirmationDialog("재생한 \(app.appQueueHistory.count)곡과 대기 중인 \(max(managedRows.count - 1, 0))곡을 모두 지울까요? (재생 중인 곡은 남습니다)",
                                 isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("전체 삭제", role: .destructive) {
-                    guard let current = managedRows.first else { return }
-                    app.editQueue([current.id])   // 지금 곡만 남긴다
-                    app.showToast("대기열을 비웠습니다. 지금 곡이 끝나면 재생이 멈춥니다")
+                Button("모두 지우기", role: .destructive) {
+                    app.clearQueue()
+                    app.showToast("재생한 곡과 대기열을 모두 지웠습니다. 지금 곡이 끝나면 재생이 멈춥니다")
                 }
                 Button("취소", role: .cancel) {}
             }

@@ -148,6 +148,8 @@ final class AppModel: ObservableObject {
     }()
     /// 리모컨: 플레이어가 알려 준, 이 앱이 관리하는 재생 대기열
     @Published var appQueue: [QueueEntry] = []
+    /// 이미 재생한 곡(오래된 것부터) — 대기열 화면에 함께 보여 준다
+    @Published var appQueueHistory: [QueueEntry] = []
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
     @Published var pendingAlbumNav: LibraryCollectionRef?
     /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
@@ -344,6 +346,7 @@ final class AppModel: ObservableObject {
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in
             self?.appQueue = q.entries
+            self?.appQueueHistory = q.history ?? []
         }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
@@ -438,6 +441,9 @@ final class AppModel: ObservableObject {
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
             let enriched = self.enrichNowPlaying(np)
+            // 직전 곡을 '재생한 곡' 목록에 쌓는다(보류 편집 적용보다 먼저)
+            self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
+                                        title: enriched.title, artist: enriched.artist)
             // 곡이 넘어가는 순간: 보류된 대기열 편집(순서 변경·삭제)을 시스템 큐에 적용한다
             self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID)
             // 앱이 만들지 않은 재생(다른 곡을 직접 재생)이면 낡은 대기열 기록을 비운다
@@ -721,6 +727,8 @@ final class AppModel: ObservableObject {
             }
         case .requestQueue:
             sendQueue()
+        case .clearQueue:
+            library.clearQueue()
         case .setQueueOrder:
             guard let ids = cmd.queueIDs else { return }
             let ok = library.setQueueOrder(ids)

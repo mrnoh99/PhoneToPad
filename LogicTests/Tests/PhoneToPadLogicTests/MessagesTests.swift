@@ -45,6 +45,7 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(RemoteCommand.setVolume.rawValue, "setVolume")
         XCTAssertEqual(RemoteCommand.requestArtwork.rawValue, "requestArtwork")
         XCTAssertEqual(RemoteCommand.setQueueOrder.rawValue, "setQueueOrder")
+        XCTAssertEqual(RemoteCommand.clearQueue.rawValue, "clearQueue")
     }
 
     func testPlayRequestKeepsOrderedIDs() throws {

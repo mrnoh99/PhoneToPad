@@ -26,6 +26,7 @@ enum RemoteCommand: String, Codable {
     case setFavorite        // 함께 오는 `favorite` 곡을 즐겨찾기에 추가/해제 (플레이어의 Apple Music 계정)
     case requestFavorite    // 함께 오는 `favorite` 곡의 즐겨찾기 여부 요청
     case requestFavoriteSet // '좋아하는 음악' 목록의 곡 ID 전체 요청 (곡마다 별표를 표시하기 위해)
+    case clearQueue         // 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김)
     case setQueueOrder      // 함께 오는 `queueIDs`(지금 곡부터 남은 항목의 새 순서)로 재생 대기열을 고쳐 짠다(순서 변경·삭제)
 }
 
@@ -99,6 +100,8 @@ struct QueueEntry: Codable, Equatable, Identifiable {
 /// 시스템 큐는 읽을 수 없으므로, 이 앱이 setQueue / 다음에 재생 / 맨 뒤 추가 한 내용만 정확히 반영된다.
 struct QueueMessage: Codable, Equatable {
     var entries: [QueueEntry]
+    /// 이미 재생한 곡(오래된 것부터). 예전 빌드는 보내지 않는다
+    var history: [QueueEntry]? = nil
 }
 
 /// 아이패드가 읽은 실제 오디오 출력(DAC) 정보
