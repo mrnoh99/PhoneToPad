@@ -1002,17 +1002,19 @@ final class MusicLibraryProvider {
 
     /// 대기열 편집의 대체 수단: 지금 곡부터 큐를 다시 만들고 재생 위치를 복원한다.
     private func rebuildQueue(current cur: MPMediaItem, upcoming: [QueueEntry]) {
-        var descriptors: [MPMusicPlayerQueueDescriptor] = [
-            MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [cur]))
-        ]
-        descriptors.append(contentsOf: makeDescriptors(Array(upcoming.dropFirst())))
+        // 지금 곡부터 끝까지를 한 번에 큐로 만든다(같은 종류면 디스크립터 하나). 종류가 섞이면 나머지는 큐가 준비된 뒤 덧붙인다.
+        var descriptors = makeDescriptors(upcoming)
+        if descriptors.isEmpty {
+            descriptors = [MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [cur]))]
+        }
         let position = player.currentPlaybackTime
         let wasPlaying = player.playbackState == .playing
+        AppLog.shared.add("대기열", "큐 다시 만듦 — \(upcoming.count)곡, 구간 \(descriptors.count)개")
         player.setQueue(with: descriptors[0])
-        for d in descriptors.dropFirst() { player.append(d) }
         player.prepareToPlay { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                for d in descriptors.dropFirst() { self.player.append(d) }
                 self.player.currentPlaybackTime = position
                 if wasPlaying { self.player.play() }
             }
