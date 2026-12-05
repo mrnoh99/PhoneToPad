@@ -16,8 +16,8 @@ struct QueueView: View {
     @State private var pickerSong: LibraryItem?
     /// 전체 삭제 확인
     @State private var confirmClear = false
-    @State private var dragID: String?
-    @State private var dragY: CGFloat = 0
+    /// 손잡이를 끄는 중인 행 번호와 세로 이동량. GestureState 라서 끌기가 끝나거나 취소되면(목록이 갱신돼 행이 다시 만들어진 경우 포함) 저절로 원래대로 돌아온다.
+    @GestureState private var drag: QueueDragInfo?
     @State private var rowHeight: CGFloat = 56
 
     /// 끌어 옮긴 거리(translation)만큼 행을 건너 도착할 위치. 재생 중인 곡(맨 앞) 위로는 갈 수 없다.
@@ -69,8 +69,8 @@ struct QueueView: View {
 
     /// 위로 끌 때는 도착 행의 위쪽에, 아래로 끌 때는 아래쪽에 선을 그린다
     private func dropLineAtTop(_ index: Int) -> Bool {
-        guard let id = dragID, let from = managedRows.firstIndex(where: { $0.id == id }) else { return true }
-        return index <= from
+        guard let d = drag else { return true }
+        return index <= d.index
     }
 
     private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) != 0 }
@@ -85,10 +85,6 @@ struct QueueView: View {
         // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
         QueueLogic.upcoming(app.appQueue, cur: app.queueCurrent)
     }
-    private func isCurrent(_ e: QueueEntry) -> Bool {
-        app.queueCurrent.matches(e.id)
-    }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -126,8 +122,8 @@ struct QueueView: View {
                         // 이미 재생한 곡: 현재 곡 위에 오래된 것부터 보여 준다
                         if !app.appQueueHistory.isEmpty {
                             Section {
-                                ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { _, e in
-                                    historyRow(e)
+                                ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { index, e in
+                                    historyRow(e).id("h-\(index)")
                                 }
                             } header: {
                                 Text("재생한 곡 (\(app.appQueueHistory.count)곡)")
@@ -135,8 +131,9 @@ struct QueueView: View {
                         }
                         if !managedRows.isEmpty {
                         Section {
-                            ForEach(Array(managedRows.enumerated()), id: \.element.id) { index, e in
-                                let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist)
+                            ForEach(Array(managedRows.enumerated()), id: \.offset) { index, e in
+                                let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist, storeID: e.storeID)
+                                let isCur = index == 0   // 재생 중인 곡은 항상 맨 앞 한 행(같은 곡이 뒤에 또 있어도 그 행은 재생 중이 아니다)
                                 HStack(spacing: 0) {
                                     // Apple Music 편집 화면과 같은 구성: ☆ · 곡 · ⋯ 메뉴 · ∧∨ · ≡
                                     FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
@@ -144,33 +141,30 @@ struct QueueView: View {
                                                leading: e.id.hasPrefix(QueueLogic.storePrefix)
                                                    ? .catalog(storeID: String(e.id.dropFirst(QueueLogic.storePrefix.count)), store: app.catalogArt)
                                                    : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note"),
-                                               highlight: isCurrent(e) ? app.themeAccent : nil,
-                                               playing: isCurrent(e))
+                                               highlight: isCur ? app.themeAccent : nil,
+                                               playing: isCur)
                                     TrackMenu(app: app, item: song, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
-                                    }, moveUp: isCurrent(e) ? nil : { moveRow(index, by: -1) },
-                                       moveDown: isCurrent(e) ? nil : { moveRow(index, by: 1) },
+                                    }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
+                                       moveDown: isCur ? nil : { moveRow(index, by: 1) },
                                        canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
-                                       onRemove: isCurrent(e) ? nil : { removeRow(index) })
+                                       onRemove: isCur ? nil : { removeRow(index) })
                                     .foregroundStyle(app.themeAccent)
                                     // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
-                                    if !isCurrent(e) {
+                                    if !isCur {
                                         Image(systemName: "line.3.horizontal")
                                             .font(.body)
-                                            .foregroundStyle(dragID == e.id ? app.themeAccent : Color.secondary)
+                                            .foregroundStyle(drag?.index == index ? app.themeAccent : Color.secondary)
                                             .frame(width: 48, height: 48)
                                             .contentShape(Rectangle())
                                             .gesture(
                                                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                                                    .onChanged { v in
-                                                        if dragID != e.id { Haptics.selection(); dragID = e.id }
-                                                        dragY = v.translation.height
+                                                    .updating($drag) { v, state, _ in
+                                                        state = QueueDragInfo(index: index, y: v.translation.height)
                                                     }
                                                     .onEnded { v in
                                                         let to = dragTarget(from: index, translation: v.translation.height)
-                                                        dragID = nil
-                                                        dragY = 0
                                                         guard to != index else { return }
                                                         var ids = managedRows.map(\.id)
                                                         ids.insert(ids.remove(at: index), at: to)
@@ -184,16 +178,16 @@ struct QueueView: View {
                                 }
                                 .background(GeometryReader { g in Color.clear.preference(key: QueueRowHeightKey.self, value: g.size.height) })
                                 // 끄는 동안: 끌고 있는 행은 손가락을 따라가고, 놓을 자리에 선을 그린다
-                                .offset(y: dragID == e.id ? dragY : 0)
-                                .zIndex(dragID == e.id ? 1 : 0)
-                                .background(dragID == e.id ? Color.white.opacity(0.10) : Color.clear)
+                                .offset(y: drag.map { $0.index == index ? $0.y : 0 } ?? 0)
+                                .zIndex(drag?.index == index ? 1 : 0)
+                                .background(drag?.index == index ? Color.white.opacity(0.10) : Color.clear)
+                                .id("q-\(index)")
                                 .overlay(alignment: dropLineAtTop(index) ? .top : .bottom) {
-                                    if let id = dragID, let from = managedRows.firstIndex(where: { $0.id == id }),
-                                       dragTarget(from: from, translation: dragY) == index, from != index {
+                                    if let d = drag, dragTarget(from: d.index, translation: d.y) == index, d.index != index {
                                         Rectangle().fill(app.themeAccent).frame(height: 2)
                                     }
                                 }
-                                .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우지 않는다
+                                .deleteDisabled(isCur)   // 재생 중인 곡은 지우지 않는다
                                 .contextMenu {
                                     let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist)
                                     TrackActions(app: app, item: song, onAddToPlaylist: {
@@ -202,10 +196,10 @@ struct QueueView: View {
                                     }, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
-                                    }, moveUp: isCurrent(e) ? nil : { moveRow(index, by: -1) },
-                                       moveDown: isCurrent(e) ? nil : { moveRow(index, by: 1) },
+                                    }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
+                                       moveDown: isCur ? nil : { moveRow(index, by: 1) },
                                        canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
-                                       onRemove: isCurrent(e) ? nil : { removeRow(index) })
+                                       onRemove: isCur ? nil : { removeRow(index) })
                                 }
                             }
                             .onDelete { offsets in
@@ -221,12 +215,12 @@ struct QueueView: View {
                         }   // if !managedRows.isEmpty
                     }
                     .listStyle(.plain)
-                    .scrollDisabled(dragID != nil)   // 끄는 동안 목록이 같이 스크롤되지 않게
+                    .scrollDisabled(drag != nil)   // 끄는 동안 목록이 같이 스크롤되지 않게
                     .onPreferenceChange(QueueRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
                     .onAppear {
                         // 재생한 곡이 위에 있어도 열 때는 재생 중인 곡이 보이게 한다
-                        guard !app.appQueueHistory.isEmpty, let id = managedRows.first?.id else { return }
-                        DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
+                        guard !app.appQueueHistory.isEmpty, !managedRows.isEmpty else { return }
+                        DispatchQueue.main.async { proxy.scrollTo("q-0", anchor: .top) }
                     }
                     }   // ScrollViewReader
                 } else if items.isEmpty {
@@ -497,4 +491,10 @@ struct FavoriteStar: View {
 private struct QueueRowHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// 대기열 손잡이를 끄는 중인 행(번호)과 세로 이동량
+private struct QueueDragInfo: Equatable {
+    var index: Int
+    var y: CGFloat
 }
