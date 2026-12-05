@@ -60,6 +60,49 @@ enum QueueLogic {
         return prefix + [currentEntry] + upcoming
     }
 
+    // MARK: - 재생 흐름 규칙(재생한 곡 · 이전 곡 · 탭 재생 · 편집 적용)
+
+    /// 재생한 곡 목록에 보관하는 최대 곡 수
+    static let historyCap = 300
+
+    /// 곡이 바뀌었을 때 직전 곡(last)을 재생한 곡 목록에 쌓은 결과.
+    /// 같은 곡이 이어지거나(last 와 new 가 같음) 이미 마지막으로 기록된 곡이면 그대로 둔다. 오래된 것부터 cap 개만 남긴다.
+    static func pushingHistory(_ history: [QueueEntry], last: QueueEntry?, new: QueueEntry, cap: Int = historyCap) -> [QueueEntry] {
+        guard let last, last.id != new.id, history.last?.id != last.id else { return history }
+        var h = history
+        h.append(last)
+        if h.count > cap { h.removeFirst(h.count - cap) }
+        return h
+    }
+
+    /// 이전 곡 버튼으로 거슬러 올라간 결과: 재생할 큐(되돌아간 곡 + 지금 곡부터 이어진 기존 대기열)와 줄어든 재생한 곡 목록.
+    /// 재생한 곡이 없으면 nil.
+    struct SteppedBack: Equatable {
+        var entries: [QueueEntry]
+        var history: [QueueEntry]
+    }
+
+    static func steppingBack(history: [QueueEntry], queue: [QueueEntry], cur: Current) -> SteppedBack? {
+        guard let previous = history.last else { return nil }
+        var rest: [QueueEntry] = []
+        if let idx = index(of: cur, in: queue) { rest = Array(queue[idx...]) }
+        return SteppedBack(entries: [previous] + rest, history: Array(history.dropLast()))
+    }
+
+    /// 곡 탭 재생(keepQueue): 새 곡들 뒤에, 지금 곡 뒤에 이어질 기존 대기열을 그대로 붙인다(지금 곡은 새 곡으로 대체).
+    /// 이어질 곡이 없으면 새 곡들만.
+    static func keepingQueue(new: [QueueEntry], existing: [QueueEntry], cur: Current) -> [QueueEntry] {
+        guard let idx = index(of: cur, in: existing), idx + 1 < existing.count else { return new }
+        return new + Array(existing[(idx + 1)...])
+    }
+
+    /// 보류된 편집을 곡이 넘어갈 때 적용할 때 쓰는, 기준 곡(anchor) 뒤에 남은 항목.
+    /// 기준 곡이 큐에 없으면 nil, 남은 곡이 없으면 빈 배열(= 재생을 멈춰야 함).
+    static func entriesAfter(anchor: String, in queue: [QueueEntry]) -> [QueueEntry]? {
+        guard let ai = queue.firstIndex(where: { $0.id == anchor }) else { return nil }
+        return Array(queue[(ai + 1)...])
+    }
+
     /// 다음에 재생 = 지금 곡 바로 뒤, 맨 뒤 = 끝.
     /// 앱이 큐를 모르는 상태(기록 없음)에서 지금 곡이 있으면 그 곡만 시드로 시작한다.
     /// 기록은 있는데 지금 곡을 못 찾으면 '다음에 재생'도 끝에 붙인다.

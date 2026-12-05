@@ -852,9 +852,7 @@ final class MusicLibraryProvider {
                 let store = cur.playbackStoreID
                 let current = QueueLogic.Current(itemID: String(cur.persistentID),
                                                  storeID: (store.isEmpty || store == "0") ? nil : store)
-                if let idx = QueueLogic.index(of: current, in: managedQueue), idx + 1 < managedQueue.count {
-                    finalEntries += managedQueue[(idx + 1)...]
-                }
+                finalEntries = QueueLogic.keepingQueue(new: entries, existing: managedQueue, cur: current)
             }
             let descriptors = makeDescriptors(finalEntries)
             guard let first = descriptors.first else { return false }
@@ -1007,13 +1005,25 @@ final class MusicLibraryProvider {
     }
 
     /// 이미 재생한 곡(오래된 것부터). 곡이 바뀔 때마다 직전 곡을 쌓는다(최대 300곡). 변경되면 리모컨에 알린다.
-    private(set) var history: [QueueEntry] = [] {
+    /// 앱을 껐다 켜도 이어지도록 저장한다(QueueHistoryStore).
+    private(set) var history: [QueueEntry] = QueueHistoryStore.load() {
         didSet {
             guard oldValue != history else { return }
+            scheduleHistorySave()
             onQueueChanged?()
         }
     }
     private var lastNow: QueueEntry?
+    private var historySaveWork: DispatchWorkItem?
+
+    /// 곡이 자주 바뀌어도 저장은 1초에 한 번 이하로
+    private func scheduleHistorySave() {
+        historySaveWork?.cancel()
+        let snapshot = history
+        let work = DispatchWorkItem { QueueHistoryStore.save(snapshot) }
+        historySaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
 
     /// 곡 정보가 바뀔 때마다 호출: 곡이 바뀌었으면 직전 곡을 재생한 곡 목록에 쌓는다.
     func noteNowPlaying(itemID: String?, storeID: String?, title: String, artist: String?) {
@@ -1036,12 +1046,7 @@ final class MusicLibraryProvider {
         } else {
             return
         }
-        if let last = lastNow, last.id != entry.id, history.last?.id != last.id {
-            var h = history
-            h.append(last)
-            if h.count > 300 { h.removeFirst(h.count - 300) }
-            history = h
-        }
+        history = QueueLogic.pushingHistory(history, last: lastNow, new: entry)
         lastNow = entry
     }
 
@@ -1053,21 +1058,19 @@ final class MusicLibraryProvider {
     /// 지금 곡과 그 뒤 대기열은 새로 재생하는 곡 뒤에 그대로 이어 붙여서, 되돌아간 곡이 끝나면 방금 떠난 곡부터 다시 이어진다.
     /// 재생한 곡이 없으면 false(호출한 쪽이 처음부터 다시 재생 등으로 대신한다).
     func playPreviousFromHistory() -> Bool {
-        guard let previous = history.last else { return false }
-        var rest: [QueueEntry] = []
+        var current = QueueLogic.Current(itemID: nil, storeID: nil)
         if let cur = player.nowPlayingItem {
             let store = cur.playbackStoreID
-            let current = QueueLogic.Current(itemID: String(cur.persistentID),
-                                             storeID: (store.isEmpty || store == "0") ? nil : store)
-            if let idx = QueueLogic.index(of: current, in: managedQueue) { rest = Array(managedQueue[idx...]) }
+            current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                         storeID: (store.isEmpty || store == "0") ? nil : store)
         }
-        let entries = [previous] + rest
-        history.removeLast()
+        guard let stepped = QueueLogic.steppingBack(history: history, queue: managedQueue, cur: current) else { return false }
+        history = stepped.history
         // 떠나는 곡은 대기열에 다시 들어가므로 '재생한 곡'에 넣지 않는다
         lastNow = nil
         lastBackJump = Date()
-        AppLog.shared.add("대기열", "이전 곡으로 — \(previous.title) (재생한 곡 \(history.count)곡 남음)")
-        return play(PlayLibraryRequest(category: .songLibrary, queue: entries))
+        AppLog.shared.add("대기열", "이전 곡으로 — \(stepped.entries.first?.title ?? "") (재생한 곡 \(history.count)곡 남음)")
+        return play(PlayLibraryRequest(category: .songLibrary, queue: stepped.entries))
     }
 
     /// 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김). 대기열 쪽은 다른 편집처럼 곡이 넘어갈 때 적용된다.
@@ -1116,14 +1119,13 @@ final class MusicLibraryProvider {
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
         if cur.matches(anchor) { return }   // 아직 같은 곡
         dirtyAnchorID = nil
-        guard let ai = managedQueue.firstIndex(where: { $0.id == anchor }) else { return }
-        if ai + 1 >= managedQueue.count {
+        guard let entries = QueueLogic.entriesAfter(anchor: anchor, in: managedQueue) else { return }
+        if entries.isEmpty {
             // 지금 곡 뒤에 남은 곡이 없다(전체 삭제 등): 시스템 큐에는 옛 다음 곡이 남아 있어 그대로 두면 재생되므로 멈춘다
             AppLog.shared.add("대기열", "곡 전환 — 이어질 곡이 없어 재생을 멈춤")
             player.stop()
             return
         }
-        let entries = Array(managedQueue[(ai + 1)...])
         let descriptors = makeDescriptors(entries)
         guard let first = descriptors.first else { return }
         // 시스템이 넘어간 곡이 이미 편집한 순서의 다음 곡이면 재생 위치를 지키고, 아니면 처음부터 시작한다
