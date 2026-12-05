@@ -385,6 +385,8 @@ final class FWPlayerClient: ObservableObject {
     func appDidBecomeActive() {
         isBackgrounded = false
         guard started else { return }
+        // 오래 뒤에 돌아오면 Bonjour 찾기가 죽어 있을 수 있어, 찾은 플레이어가 없을 때는 찾기를 새로 시작한다
+        if players.isEmpty, browser != nil { rescan(); return }
         if endpoint != nil { reconnect() }
     }
 
