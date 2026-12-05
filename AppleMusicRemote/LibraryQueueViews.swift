@@ -171,16 +171,11 @@ struct TrackActions: View {
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
         if let sid = item.favoriteStoreID {
             // '좋아하는 음악' 목록을 받았으면 상태를 알아 맞는 항목 하나만, 아직 모르면 추가·해제를 둘 다 보여 준다.
-            let unknown = app.favoriteStateUnknown(sid)
+            // 해제는 Apple Music API 가 지원하지 않아 메뉴에서 뺐다(이미 즐겨찾기인 곡에는 추가 항목을 보이지 않는다)
             let isFav = app.isFavorite(item: item)
-            if unknown || !isFav {
+            if !isFav {
                 Button { app.setFavorite(storeID: sid, loved: true, title: item.title) } label: {
                     Label("즐겨찾기에 추가", systemImage: "star")
-                }
-            }
-            if unknown || isFav {
-                Button { app.setFavorite(storeID: sid, loved: false, title: item.title) } label: {
-                    Label("즐겨찾기 해제", systemImage: "star.slash")
                 }
             }
         }

@@ -81,17 +81,26 @@ extension AppModel {
     /// 별표 토글: 화면은 먼저 바꾸고, 플레이어가 돌려주는 확인과 '좋아하는 음악' 목록으로 확정한다.
     func toggleFavorite(storeID: String, title: String?) {
         guard requireConnection() else { return }
-        let wanted = !isFavorite(storeID)
+        if isFavorite(storeID, itemID: nowPlaying?.itemID) { explainNoUnfavorite(); return }
+        let wanted = true
         favorites[storeID] = wanted
         favoriteOverrideTimes[storeID] = Date()
         Haptics.light()
         sendFavorite(storeID: storeID, loved: wanted, title: title)
     }
 
+    /// Apple Music API 는 즐겨찾기 해제를 지원하지 않는다(평점 삭제는 별과 연결되지 않고, 즐겨찾기 삭제는 실패한다).
+    /// 해제한 척 화면만 바꾸면 실제 상태와 어긋나므로, 해제는 하지 않고 안내만 한다.
+    func explainNoUnfavorite() {
+        Haptics.light()
+        showToast("즐겨찾기 해제는 아이패드의 Music 앱에서 해 주세요")
+    }
+
     /// 곡 행 별 버튼: 목록·보관함 곡 번호까지 반영한 현재 상태를 뒤집는다.
     func toggleFavorite(item: LibraryItem, storeID: String) {
         guard requireConnection() else { return }
-        let wanted = !isFavorite(item: item)
+        if isFavorite(item: item) { explainNoUnfavorite(); return }
+        let wanted = true
         favorites[storeID] = wanted
         favoriteOverrideTimes[storeID] = Date()
         Haptics.light()
