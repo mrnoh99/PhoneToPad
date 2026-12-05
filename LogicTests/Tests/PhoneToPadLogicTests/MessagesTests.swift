@@ -44,6 +44,7 @@ final class MessagesTests: XCTestCase {
         // 와이어 값이 바뀌면 두 기기 빌드가 어긋나므로 문자열을 고정해 둔다.
         XCTAssertEqual(RemoteCommand.setVolume.rawValue, "setVolume")
         XCTAssertEqual(RemoteCommand.requestArtwork.rawValue, "requestArtwork")
+        XCTAssertEqual(RemoteCommand.setQueueOrder.rawValue, "setQueueOrder")
     }
 
     func testPlayRequestKeepsOrderedIDs() throws {

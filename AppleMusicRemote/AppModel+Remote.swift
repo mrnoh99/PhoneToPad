@@ -301,6 +301,19 @@ extension AppModel {
         }
     }
 
+    /// 대기열 편집(순서 변경·삭제). `ids` = 지금 곡부터 남은 항목의 새 순서. 화면은 먼저 바꾸고 플레이어가 확정한다.
+    func editQueue(_ ids: [String]) {
+        guard requireConnection() else { return }
+        if let updated = QueueLogic.applying(order: ids, to: appQueue, cur: queueCurrent) { appQueue = updated }
+        Haptics.light()
+        AppLog.shared.add("대기열", "편집 요청 — 남은 \(ids.count)곡")
+        if role == .player {
+            _ = library.setQueueOrder(ids)
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .setQueueOrder, queueIDs: ids)))
+    }
+
     /// 플레이어: 앱이 관리하는 대기열을 리모컨에 전송
     func sendQueue() {
         guard role == .player else { return }

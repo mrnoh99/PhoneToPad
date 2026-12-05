@@ -26,6 +26,7 @@ enum RemoteCommand: String, Codable {
     case setFavorite        // 함께 오는 `favorite` 곡을 즐겨찾기에 추가/해제 (플레이어의 Apple Music 계정)
     case requestFavorite    // 함께 오는 `favorite` 곡의 즐겨찾기 여부 요청
     case requestFavoriteSet // '좋아하는 음악' 목록의 곡 ID 전체 요청 (곡마다 별표를 표시하기 위해)
+    case setQueueOrder      // 함께 오는 `queueIDs`(지금 곡부터 남은 항목의 새 순서)로 재생 대기열을 고쳐 짠다(순서 변경·삭제)
 }
 
 struct CommandMessage: Codable {
@@ -41,6 +42,7 @@ struct CommandMessage: Codable {
     var quiet: Bool? = nil
     var artworkID: String? = nil            // requestArtwork 일 때만 사용
     var favorite: FavoriteRequest? = nil    // setFavorite / requestFavorite 일 때만 사용
+    var queueIDs: [String]? = nil           // setQueueOrder 일 때만 사용: 지금 곡부터 남은 항목 ID 의 새 순서
 }
 
 /// 리모컨 → 플레이어: 즐겨찾기(별표) 설정/조회 요청

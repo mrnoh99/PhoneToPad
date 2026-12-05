@@ -945,6 +945,67 @@ final class MusicLibraryProvider {
         return true
     }
 
+    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐를 새로 짠다.
+    /// 시스템 플레이어에는 항목 삭제·이동 API 가 없어, 지금 곡부터 새 순서로 큐를 다시 만들고 재생 위치를 복원한다
+    /// (이 순간 소리가 잠깐 끊길 수 있다). 메인 스레드에서 호출.
+    func setQueueOrder(_ ids: [String]) -> Bool {
+        guard MPMediaLibrary.authorizationStatus() == .authorized, let cur = player.nowPlayingItem else { return false }
+        let store = cur.playbackStoreID
+        let current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                         storeID: (store.isEmpty || store == "0") ? nil : store)
+        guard let newQueue = QueueLogic.applying(order: ids, to: managedQueue, cur: current),
+              let start = QueueLogic.index(of: current, in: newQueue) else { return false }
+        let upcoming = Array(newQueue[start...])
+
+        // 같은 종류(보관함 곡 / 스트리밍 곡)가 이어지는 구간마다 디스크립터를 하나씩 만든다
+        var descriptors: [MPMusicPlayerQueueDescriptor] = []
+        var libItems: [MPMediaItem] = []
+        var storeIDs: [String] = []
+        func flush() {
+            if !libItems.isEmpty {
+                descriptors.append(MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: libItems)))
+                libItems = []
+            }
+            if !storeIDs.isEmpty {
+                descriptors.append(MPMusicPlayerStoreQueueDescriptor(storeIDs: storeIDs))
+                storeIDs = []
+            }
+        }
+        for e in upcoming {
+            if e.id.hasPrefix(Self.storePrefix) {
+                if !libItems.isEmpty { flush() }
+                storeIDs.append(String(e.id.dropFirst(Self.storePrefix.count)))
+            } else if let pid = UInt64(e.id) {
+                if e.id == String(cur.persistentID) {
+                    if !storeIDs.isEmpty { flush() }
+                    libItems.append(cur)
+                    continue
+                }
+                let q = MPMediaQuery.songs()
+                q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+                guard let item = q.items?.first else { continue }
+                if !storeIDs.isEmpty { flush() }
+                libItems.append(item)
+            }
+        }
+        flush()
+        guard let first = descriptors.first else { return false }
+
+        let position = player.currentPlaybackTime
+        let wasPlaying = player.playbackState == .playing
+        managedQueue = newQueue
+        player.setQueue(with: first)
+        for d in descriptors.dropFirst() { player.append(d) }
+        player.prepareToPlay { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.player.currentPlaybackTime = position
+                if wasPlaying { self.player.play() }
+            }
+        }
+        return true
+    }
+
     /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.
     private func recordEnqueue(_ entry: QueueEntry, next: Bool) {
         let cur = player.nowPlayingItem

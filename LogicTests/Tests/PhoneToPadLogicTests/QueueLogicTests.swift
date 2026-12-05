@@ -70,4 +70,18 @@ final class QueueLogicTests: XCTestCase {
         let out = QueueLogic.inserting(entry("x"), into: queue, next: true, cur: cur("999"), seed: nil)
         XCTAssertEqual(out.map(\.id), ["1", "2", "3", "4", "x"])
     }
+
+    func testApplyingOrderKeepsPastAndCurrentFirst() {
+        func e(_ id: String) -> QueueEntry { QueueEntry(id: id, title: id) }
+        let q = [e("a"), e("b"), e("c"), e("d"), e("e")]
+        let cur = QueueLogic.Current(itemID: "b", storeID: nil)
+        // 순서 변경 + 삭제(d 삭제): 지난 곡 a 는 그대로, 지금 곡 b 는 맨 앞
+        XCTAssertEqual(QueueLogic.applying(order: ["b", "e", "c"], to: q, cur: cur)?.map(\.id), ["a", "b", "e", "c"])
+        // 지금 곡이 빠진 순서가 와도 지금 곡은 유지된다
+        XCTAssertEqual(QueueLogic.applying(order: ["e", "c"], to: q, cur: cur)?.map(\.id), ["a", "b", "e", "c"])
+        // 모르는 ID 는 무시, 중복은 개수만큼만
+        XCTAssertEqual(QueueLogic.applying(order: ["b", "x", "c", "c"], to: q, cur: cur)?.map(\.id), ["a", "b", "c"])
+        // 지금 곡이 기록에 없으면 nil
+        XCTAssertNil(QueueLogic.applying(order: ["a"], to: q, cur: QueueLogic.Current(itemID: "zz", storeID: nil)))
+    }
 }

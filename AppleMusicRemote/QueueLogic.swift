@@ -42,6 +42,24 @@ enum QueueLogic {
         return index(of: cur, in: entries) == nil
     }
 
+    /// 대기열 편집(순서 변경·삭제) 적용. `order` 는 '지금 곡부터 남은 항목'의 새 순서(ID).
+    /// 지금 곡 앞(이미 들은 곡)은 그대로 두고, 지금 곡은 항상 맨 앞에 둔다. 목록에 없는 ID 는 무시하고,
+    /// 같은 곡이 두 번 있어도 개수만큼 유지한다. 지금 곡이 기록에 없으면 nil.
+    static func applying(order: [String], to entries: [QueueEntry], cur: Current) -> [QueueEntry]? {
+        guard let i = index(of: cur, in: entries) else { return nil }
+        let prefix = Array(entries[..<i])
+        let currentEntry = entries[i]
+        var pool = Array(entries[(i + 1)...])
+        var upcoming: [QueueEntry] = []
+        var skippedCurrent = false
+        for id in order {
+            if !skippedCurrent, id == currentEntry.id { skippedCurrent = true; continue }   // 지금 곡은 아래에서 맨 앞에 둔다
+            guard let k = pool.firstIndex(where: { $0.id == id }) else { continue }
+            upcoming.append(pool.remove(at: k))
+        }
+        return prefix + [currentEntry] + upcoming
+    }
+
     /// 다음에 재생 = 지금 곡 바로 뒤, 맨 뒤 = 끝.
     /// 앱이 큐를 모르는 상태(기록 없음)에서 지금 곡이 있으면 그 곡만 시드로 시작한다.
     /// 기록은 있는데 지금 곡을 못 찾으면 '다음에 재생'도 끝에 붙인다.

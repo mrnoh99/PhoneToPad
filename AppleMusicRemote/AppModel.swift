@@ -692,6 +692,12 @@ final class AppModel: ObservableObject {
             }
         case .requestQueue:
             sendQueue()
+        case .setQueueOrder:
+            guard let ids = cmd.queueIDs else { return }
+            let ok = library.setQueueOrder(ids)
+            multipeer.send(Packet(ack: AckMessage(command: .setQueueOrder, ok: ok,
+                                                  message: ok ? nil : "대기열을 바꾸지 못했습니다(이 앱에서 시작한 재생이 아니거나 곡을 찾지 못함).",
+                                                  title: nil)))
         case .requestLog:
             multipeer.send(Packet(log: Array(AppLog.shared.lines.suffix(80))))
         case .requestFavoriteSet:

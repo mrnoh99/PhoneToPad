@@ -66,11 +66,23 @@ struct QueueView: View {
                                 LibraryRow(title: e.title, subtitle: e.artist,
                                            leading: isCurrent(e) ? .playing : .icon("music.note"),
                                            highlight: isCurrent(e) ? app.themeAccent : nil)
+                                    .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우거나 옮기지 않는다
+                                    .moveDisabled(isCurrent(e))
+                            }
+                            .onDelete { offsets in
+                                var ids = managedRows.map(\.id)
+                                ids.remove(atOffsets: offsets)
+                                app.editQueue(ids)
+                            }
+                            .onMove { from, to in
+                                var ids = managedRows.map(\.id)
+                                ids.move(fromOffsets: from, toOffset: max(to, 1))   // 지금 곡(맨 앞) 위로는 옮길 수 없다
+                                app.editQueue(ids)
                             }
                         } header: {
                             Text("재생 대기열 (\(managedRows.count)곡)")
                         } footer: {
-                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
+                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. 오른쪽 위 '편집'으로 순서를 바꾸거나, 왼쪽으로 밀어 지울 수 있습니다(바꿀 때 소리가 잠깐 끊길 수 있습니다). Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
                         }
                     }
                     .listStyle(.plain)
@@ -103,6 +115,9 @@ struct QueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
+                if managedRows.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) { EditButton() }
+                }
             }
             .onAppear { app.sendCommand(.requestQueue) }
         }
