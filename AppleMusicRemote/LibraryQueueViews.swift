@@ -98,10 +98,21 @@ struct QueueView: View {
                     List {
                         Section {
                             ForEach(Array(managedRows.enumerated()), id: \.element.id) { index, e in
+                                let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist)
                                 HStack(spacing: 0) {
+                                    // Apple Music 편집 화면과 같은 구성: ☆ · 곡 · ⋯ 메뉴 · ∧∨ · ≡
+                                    FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
                                     LibraryRow(title: e.title, subtitle: e.artist,
                                                leading: isCurrent(e) ? .playing : .icon("music.note"),
                                                highlight: isCurrent(e) ? app.themeAccent : nil)
+                                    TrackMenu(app: app, item: song, onPlayFromHere: {
+                                        // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
+                                        app.playEntries(Array(managedRows[index...]))
+                                    }, moveUp: isCurrent(e) ? nil : { moveRow(index, by: -1) },
+                                       moveDown: isCurrent(e) ? nil : { moveRow(index, by: 1) },
+                                       canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
+                                       onRemove: isCurrent(e) ? nil : { removeRow(index) })
+                                    .foregroundStyle(app.themeAccent)
                                     // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
                                     if !isCurrent(e) {
                                         // 위/아래로 한 칸 이동(Apple Music 편집 화면처럼)

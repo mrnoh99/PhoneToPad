@@ -907,6 +907,23 @@ struct TrackList: View {
                                       moveUp: onMove.map { m in { m(IndexSet(integer: index), index - 1) } },
                                       moveDown: onMove.map { m in { m(IndexSet(integer: index), index + 2) } },
                                       canMoveUp: index > 0, canMoveDown: index < filtered.count - 1)
+                            // 순서 편집 중에는 Apple Music 처럼 ∧∨ 한 칸 이동 화살표도 보인다(오른쪽 ≡ 는 기본 제공)
+                            if let m = onMove {
+                                VStack(spacing: 0) {
+                                    Button { Haptics.selection(); m(IndexSet(integer: index), index - 1) } label: {
+                                        Image(systemName: "chevron.up").font(.footnote.weight(.semibold))
+                                            .frame(width: 34, height: 24).contentShape(Rectangle())
+                                    }
+                                    .disabled(index <= 0)
+                                    Button { Haptics.selection(); m(IndexSet(integer: index), index + 2) } label: {
+                                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                                            .frame(width: 34, height: 24).contentShape(Rectangle())
+                                    }
+                                    .disabled(index >= filtered.count - 1)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(accent)
+                            }
                         }
                         .id(item.id)
                         // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
