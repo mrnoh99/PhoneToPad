@@ -324,7 +324,31 @@ struct AppleMusicHomeView: View {
 
     // MARK: - 재생(아이패드로 전송)
 
+    /// 앨범 카드를 탭해 재생: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고, 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다
+    /// (대기열을 지우지 않는다). 아무것도 재생 중이 아니거나 곡 목록을 못 받으면 앨범을 통째로 재생한다.
     private func playAlbum(_ a: Album) {
+        guard app.hasCurrentTrack else { playAlbumReplacingQueue(a); return }
+        Task {
+            guard let detailed = try? await a.with([.tracks]) else {
+                await MainActor.run { playAlbumReplacingQueue(a) }
+                return
+            }
+            let entries = (detailed.tracks ?? []).compactMap { t -> QueueEntry? in
+                guard case .song(let s) = t, let cid = catalogID(of: s) else { return nil }
+                return QueueEntry(id: "store:\(cid)", title: s.title, artist: s.artistName, storeID: cid)
+            }
+            await MainActor.run {
+                if entries.isEmpty {
+                    playAlbumReplacingQueue(a)
+                } else {
+                    app.playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true))
+                }
+            }
+        }
+    }
+
+    /// 앨범을 통째로 재생한다(대기열이 새로 만들어진다). 재생 중인 곡이 없을 때 쓴다.
+    private func playAlbumReplacingQueue(_ a: Album) {
         if let cid = catalogID(of: a) {
             app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: "store:\(cid)"))
             return
@@ -340,7 +364,14 @@ struct AppleMusicHomeView: View {
         }
     }
 
+    /// 노래 카드를 탭해 재생: 재생 중인 곡이 있으면 그 곡을 대기열 맨 앞에 넣고 기존 대기열은 그 뒤로 민다.
+    /// 아무것도 재생 중이 아니면 예전처럼 그 곡이 든 앨범을 그 곡부터 재생한다.
     private func playSong(_ s: Song) {
+        if app.hasCurrentTrack {
+            let entry = QueueEntry(id: "store:\(s.id.rawValue)", title: s.title, artist: s.artistName, storeID: s.id.rawValue)
+            app.playLibrary(PlayLibraryRequest(category: .songLibrary, queue: [entry], keepQueue: true))
+            return
+        }
         Task {
             let albumID = (try? await s.with([.albums]))?.albums?.first?.id.rawValue
             await MainActor.run {
