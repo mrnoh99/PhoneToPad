@@ -24,6 +24,23 @@ struct QueueView: View {
         return min(max(from + steps, 1), max(managedRows.count - 1, 1))
     }
 
+    /// 한 칸 위/아래로 이동(재생 중인 곡 = 맨 앞은 움직이지 않는다)
+    private func moveRow(_ index: Int, by delta: Int) {
+        var ids = managedRows.map(\.id)
+        let to = index + delta
+        guard index >= 1, to >= 1, to < ids.count else { return }
+        Haptics.selection()
+        ids.swapAt(index, to)
+        app.editQueue(ids)
+    }
+
+    private func removeRow(_ index: Int) {
+        var ids = managedRows.map(\.id)
+        guard index >= 1, index < ids.count else { return }
+        ids.remove(at: index)
+        app.editQueue(ids)
+    }
+
     /// 위로 끌 때는 도착 행의 위쪽에, 아래로 끌 때는 아래쪽에 선을 그린다
     private func dropLineAtTop(_ index: Int) -> Bool {
         guard let id = dragID, let from = managedRows.firstIndex(where: { $0.id == id }) else { return true }
@@ -87,6 +104,21 @@ struct QueueView: View {
                                                highlight: isCurrent(e) ? app.themeAccent : nil)
                                     // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
                                     if !isCurrent(e) {
+                                        // 위/아래로 한 칸 이동(Apple Music 편집 화면처럼)
+                                        VStack(spacing: 0) {
+                                            Button { moveRow(index, by: -1) } label: {
+                                                Image(systemName: "chevron.up").font(.footnote.weight(.semibold))
+                                                    .frame(width: 34, height: 24).contentShape(Rectangle())
+                                            }
+                                            .disabled(index <= 1)
+                                            Button { moveRow(index, by: 1) } label: {
+                                                Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                                                    .frame(width: 34, height: 24).contentShape(Rectangle())
+                                            }
+                                            .disabled(index >= managedRows.count - 1)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .foregroundStyle(app.themeAccent)
                                         Image(systemName: "line.3.horizontal")
                                             .font(.body)
                                             .foregroundStyle(dragID == e.id ? app.themeAccent : Color.secondary)
@@ -131,7 +163,10 @@ struct QueueView: View {
                                     }, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
-                                    })
+                                    }, moveUp: isCurrent(e) ? nil : { moveRow(index, by: -1) },
+                                       moveDown: isCurrent(e) ? nil : { moveRow(index, by: 1) },
+                                       canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
+                                       onRemove: isCurrent(e) ? nil : { removeRow(index) })
                                 }
                             }
                             .onDelete { offsets in
@@ -212,6 +247,12 @@ struct TrackMenu: View {
     let item: LibraryItem
     /// '여기서부터 재생' — 이 곡이 속한 목록에서 이 곡부터 끝까지 재생(목록마다 방식이 달라 호출한 쪽이 정한다)
     var onPlayFromHere: (() -> Void)? = nil
+    /// 순서를 바꿀 수 있는 목록(대기열·내 순서 편집)에서만: 위로/아래로 이동, 제거
+    var moveUp: (() -> Void)? = nil
+    var moveDown: (() -> Void)? = nil
+    var canMoveUp = true
+    var canMoveDown = true
+    var onRemove: (() -> Void)? = nil
     @State private var showPlaylistPicker = false
 
     var body: some View {
@@ -219,7 +260,8 @@ struct TrackMenu: View {
             TrackActions(app: app, item: item, onAddToPlaylist: {
                 app.requestLibrary(.playlistTree)   // 목록이 없으면 받아 둔다
                 showPlaylistPicker = true
-            }, onPlayFromHere: onPlayFromHere)
+            }, onPlayFromHere: onPlayFromHere, moveUp: moveUp, moveDown: moveDown,
+               canMoveUp: canMoveUp, canMoveDown: canMoveDown, onRemove: onRemove)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body)
@@ -243,9 +285,15 @@ struct TrackActions: View {
     let onAddToPlaylist: () -> Void
     /// "여기서부터 재생" — 목록 안에서 이 곡부터 끝까지. 정해 주지 않으면 항목을 보이지 않는다.
     var onPlayFromHere: (() -> Void)? = nil
+    /// 순서를 바꿀 수 있는 목록(대기열·내 순서 편집)에서만 넘긴다
+    var moveUp: (() -> Void)? = nil
+    var moveDown: (() -> Void)? = nil
+    var canMoveUp = true
+    var canMoveDown = true
+    var onRemove: (() -> Void)? = nil
 
     var body: some View {
-        // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서
+        // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서 (Apple Music 메뉴와 같은 모양)
         Button {
             Haptics.light()
             app.playEntries([app.queueEntry(item)])
@@ -254,19 +302,29 @@ struct TrackActions: View {
             Button {
                 Haptics.light()
                 onPlayFromHere()
-            } label: { Label("여기서부터 재생", systemImage: "play.square.stack") }
+            } label: { Label("여기부터 재생", systemImage: "play.circle") }
+        }
+        Button {
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
+        } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        Button {
+            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
+        } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
+        Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
+
+        if moveUp != nil || moveDown != nil {
+            Divider()
+            if let moveUp {
+                Button(action: moveUp) { Label("위로 이동", systemImage: "arrow.up") }
+                    .disabled(!canMoveUp)
+            }
+            if let moveDown {
+                Button(action: moveDown) { Label("아래로 이동", systemImage: "arrow.down") }
+                    .disabled(!canMoveDown)
+            }
         }
 
         Divider()
-        Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
-        } label: { Label("다음에 추가", systemImage: "text.line.first.and.arrowtriangle.forward") }
-        Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
-        } label: { Label("맨 뒤에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
-
-        Divider()
-        Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
         if let sid = item.favoriteStoreID {
             // '좋아하는 음악' 목록을 받았으면 상태를 알아 맞는 항목 하나만, 아직 모르면 추가·해제를 둘 다 보여 준다.
             // 해제는 Apple Music API 가 지원하지 않아 메뉴에서 뺐다(이미 즐겨찾기인 곡에는 추가 항목을 보이지 않는다)
@@ -286,6 +344,11 @@ struct TrackActions: View {
                     title: item.albumTitle ?? "앨범",
                     subtitle: item.subtitle?.components(separatedBy: " · ").first)
             } label: { Label("앨범으로 이동", systemImage: "square.stack") }
+        }
+
+        if let onRemove {
+            Divider()
+            Button(role: .destructive, action: onRemove) { Label("대기열에서 제거", systemImage: "trash") }
         }
     }
 }
