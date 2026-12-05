@@ -878,7 +878,7 @@ struct TrackList: View {
     }
 
     private func leading(for item: LibraryItem, index: Int, current: Bool) -> LibraryRow.Leading {
-        if showNumbers { return current ? .playing : .number(item.number ?? index + 1) }
+        // 모든 곡 목록이 같은 모양: ☆ · 앨범아트 · 제목/부제 · 길이 · ⋯ (재생 중인 곡은 스피커 아이콘)
         if current { return .icon("speaker.wave.2.fill") }
         return .thumb(id: item.id, store: app.thumbs, placeholder: "music.note")   // 지연 로딩 썸네일
     }

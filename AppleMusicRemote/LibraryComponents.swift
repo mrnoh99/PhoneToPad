@@ -132,6 +132,8 @@ struct LibraryRow: View {
         case art(Data?)
         /// 화면에 보일 때 플레이어에 요청해 받는 썸네일(placeholder: 없을 때 아이콘)
         case thumb(id: String, store: ThumbStore, placeholder: String)
+        /// Apple Music 카탈로그 곡의 앨범아트(URL)
+        case remote(URL?)
     }
 
     let title: String
@@ -182,6 +184,17 @@ struct LibraryRow: View {
             LibraryThumb(data: data)
         case .thumb(let id, let store, let placeholder):
             LazyLibraryThumb(id: id, store: store, placeholder: placeholder)
+        case .remote(let url):
+            AsyncImage(url: url) { phase in
+                if let img = phase.image {
+                    img.resizable().scaledToFill()
+                } else {
+                    Color.white.opacity(0.06)
+                        .overlay(Image(systemName: "music.note").font(.system(size: 16)).foregroundStyle(.secondary))
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
         }
     }
 }

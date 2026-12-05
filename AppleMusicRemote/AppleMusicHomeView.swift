@@ -70,8 +70,13 @@ struct AppleMusicHomeView: View {
                         ForEach(sections) { section in
                             Section(section.title) {
                                 ForEach(section.rows) { row in
-                                    Button { Haptics.light(); row.play() } label: { HomeRowView(row: row) }
-                                        .buttonStyle(.plain)
+                                    if let item = row.songItem {
+                                        CatalogSongRow(app: app, item: item, artworkURL: row.artworkURL,
+                                                       enabled: true, onPlay: row.play, onPlayFromHere: nil)
+                                    } else {
+                                        Button { Haptics.light(); row.play() } label: { HomeRowView(row: row) }
+                                            .buttonStyle(.plain)
+                                    }
                                 }
                             }
                         }
@@ -274,7 +279,10 @@ struct AppleMusicHomeView: View {
 
     private func songRow(_ s: Song) -> HomeRow {
         HomeRow(id: "so-\(s.id.rawValue)", title: s.title, subtitle: s.artistName,
-                artworkURL: s.artwork?.url(width: 300, height: 300)) { playSong(s) }
+                artworkURL: s.artwork?.url(width: 300, height: 300),
+                songItem: LibraryItem(id: "store:\(s.id.rawValue)", title: s.title,
+                                      subtitle: [s.artistName, s.albumTitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                                      duration: s.duration)) { playSong(s) }
     }
 
     private func playlistRow(_ p: Playlist) -> HomeRow {
@@ -325,6 +333,8 @@ private struct HomeRow: Identifiable {
     let title: String
     let subtitle: String
     let artworkURL: URL?
+    /// 노래 행이면 보관함 목록과 같은 행(☆ · 곡 · 길이 · ⋯)으로 보이기 위한 곡 정보
+    var songItem: LibraryItem? = nil
     let play: () -> Void
 }
 
@@ -414,6 +424,29 @@ private struct HomeRowView: View {
     }
 }
 
+/// 홈에서 여는 목록의 곡 행 — 보관함 목록과 같은 모양: ☆(즐겨찾기) · 앨범아트 · 제목/부제 · 길이 · ⋯ 메뉴
+private struct CatalogSongRow: View {
+    @ObservedObject var app: AppModel
+    let item: LibraryItem
+    let artworkURL: URL?
+    let enabled: Bool
+    let onPlay: () -> Void
+    let onPlayFromHere: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))
+            Button { Haptics.light(); onPlay() } label: {
+                LibraryRow(title: item.title, subtitle: item.subtitle, duration: item.duration,
+                           leading: .remote(artworkURL))
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            TrackMenu(app: app, item: item, onPlayFromHere: onPlayFromHere)
+        }
+    }
+}
+
 /// 플레이리스트 수록곡을 펼쳐 보여주고, 한 곡을 고르면 아이패드에서 재생한다(곡의 앨범을 store 큐로).
 private struct PlaylistTracksSheet: View {
     let playlist: Playlist
@@ -446,9 +479,19 @@ private struct PlaylistTracksSheet: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in
-                            Button { play(track) } label: { row(track, index: idx) }
-                                .buttonStyle(.plain)
-                                .disabled(!net.isConnected || !isSong(track))
+                            if case .song(let song) = track {
+                                // 보관함 목록과 같은 행: ☆ · 앨범아트 · 제목/아티스트 · 길이 · ⋯
+                                let item = LibraryItem(id: "store:\(song.id.rawValue)", title: song.title,
+                                                       subtitle: [song.artistName, song.albumTitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                                                       duration: song.duration)
+                                CatalogSongRow(app: app, item: item, artworkURL: song.artwork?.url(width: 100, height: 100),
+                                               enabled: net.isConnected,
+                                               onPlay: { play(track) }, onPlayFromHere: { play(track) })
+                            } else {
+                                Button { } label: { row(track, index: idx) }
+                                    .buttonStyle(.plain)
+                                    .disabled(true)
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -501,15 +544,17 @@ private struct PlaylistTracksSheet: View {
 
     private func play(_ track: Track) {
         guard case .song(let song) = track else { return }
-        // 플레이리스트 전곡을 store 큐로 넣고, 고른 곡부터 재생
-        let storeIDs = tracks.compactMap { t -> String? in
-            if case .song(let s) = t { return s.id.rawValue }
-            return nil
+        // 고른 곡부터 플레이리스트 끝까지를 큐로(최대 300곡). 대기열 화면에 이름이 보이도록 제목·아티스트를 함께 보낸다.
+        let start = tracks.firstIndex { t in
+            if case .song(let s) = t { return s.id == song.id }
+            return false
+        } ?? 0
+        let entries = tracks[start...].compactMap { t -> QueueEntry? in
+            guard case .song(let s) = t else { return nil }
+            return QueueEntry(id: "store:\(s.id.rawValue)", title: s.title, artist: s.artistName)
         }
-        guard !storeIDs.isEmpty else { return }
-        app.playLibrary(PlayLibraryRequest(category: .albums,
-                                           itemID: "store:\(song.id.rawValue)",
-                                           storeIDs: Array(storeIDs.prefix(300))))
+        guard !entries.isEmpty else { return }
+        app.playEntries(Array(entries.prefix(300)))
     }
 }
 

@@ -103,7 +103,9 @@ struct QueueView: View {
                                     // Apple Music 편집 화면과 같은 구성: ☆ · 곡 · ⋯ 메뉴 · ∧∨ · ≡
                                     FavoriteStar(app: app, item: song, on: app.isFavorite(item: song))
                                     LibraryRow(title: e.title, subtitle: e.artist,
-                                               leading: isCurrent(e) ? .playing : .icon("music.note"),
+                                               leading: isCurrent(e) ? .icon("speaker.wave.2.fill")
+                                                   : (e.id.hasPrefix(QueueLogic.storePrefix) ? .icon("music.note")
+                                                      : .thumb(id: e.id, store: app.thumbs, placeholder: "music.note")),
                                                highlight: isCurrent(e) ? app.themeAccent : nil)
                                     TrackMenu(app: app, item: song, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
@@ -202,13 +204,14 @@ struct QueueView: View {
                         Section("다음 재생 (\(items.count)곡)") {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 HStack(spacing: 0) {
+                                    FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))
                                     Button {
                                         onPlay(item, shuffleOn)
                                         dismiss()
                                     } label: {
                                         LibraryRow(title: item.title, subtitle: item.subtitle,
                                                    duration: item.duration,
-                                                   leading: .number(item.number ?? index + 1))
+                                                   leading: .thumb(id: item.id, store: app.thumbs, placeholder: "music.note"))
                                     }
                                     .buttonStyle(.plain)
                                     TrackMenu(app: app, item: item, onPlayFromHere: {
