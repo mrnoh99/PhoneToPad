@@ -304,12 +304,12 @@ struct AppleMusicHomeView: View {
 
     private func albumRow(_ a: Album) -> HomeRow {
         HomeRow(id: "al-\(a.id.rawValue)", title: a.title, subtitle: a.artistName,
-                artworkURL: a.artwork?.url(width: 300, height: 300)) { playAlbum(a) }
+                artworkURL: a.artwork?.url(width: 300, height: 300), artwork: a.artwork) { playAlbum(a) }
     }
 
     private func songRow(_ s: Song) -> HomeRow {
         HomeRow(id: "so-\(s.id.rawValue)", title: s.title, subtitle: s.artistName,
-                artworkURL: s.artwork?.url(width: 300, height: 300),
+                artworkURL: s.artwork?.url(width: 300, height: 300), artwork: s.artwork,
                 songItem: LibraryItem(id: "store:\(s.id.rawValue)", title: s.title,
                                       subtitle: [s.artistName, s.albumTitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
                                       duration: s.duration)) { playSong(s) }
@@ -317,7 +317,7 @@ struct AppleMusicHomeView: View {
 
     private func playlistRow(_ p: Playlist) -> HomeRow {
         HomeRow(id: "pl-\(p.id.rawValue)", title: p.name, subtitle: p.curatorName ?? "플레이리스트",
-                artworkURL: p.artwork?.url(width: 300, height: 300)) {
+                artworkURL: p.artwork?.url(width: 300, height: 300), artwork: p.artwork) {
             selectedPlaylist = p   // 수록곡을 펼쳐 그중 한 곡을 골라 재생
         }
     }
@@ -394,6 +394,8 @@ private struct HomeRow: Identifiable {
     let title: String
     let subtitle: String
     let artworkURL: URL?
+    /// 보관함 항목의 앨범아트는 인터넷 주소가 아니라 MusicKit 전용 주소라서, 그림 자체(Artwork)도 함께 들고 있다가 ArtworkImage 로 그린다
+    var artwork: Artwork? = nil
     /// 노래 행이면 보관함 목록과 같은 행(☆ · 곡 · 길이 · ⋯)으로 보이기 위한 곡 정보
     var songItem: LibraryItem? = nil
     let play: () -> Void
@@ -430,15 +432,8 @@ private struct HomeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            AsyncImage(url: row.artworkURL) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                } else {
-                    Color.white.opacity(0.06)
-                        .overlay(Image(systemName: "music.note").font(.system(size: 28, weight: .thin)).foregroundStyle(.secondary))
-                }
-            }
-            .frame(width: size, height: size)
+            HomeArtwork(url: row.artworkURL, artwork: row.artwork, size: size, iconSize: 28)
+                .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
             Text(row.title)
@@ -457,20 +452,48 @@ private struct HomeCard: View {
     }
 }
 
+/// 앨범아트: 인터넷(https) 주소면 그대로 불러오고, 보관함 항목처럼 MusicKit 전용 주소면 MusicKit 의 ArtworkImage 로 그린다.
+/// 둘 다 없으면 음표 아이콘.
+private struct HomeArtwork: View {
+    let url: URL?
+    let artwork: Artwork?
+    let size: CGFloat
+    let iconSize: CGFloat
+
+    private var webURL: URL? {
+        guard let url, let scheme = url.scheme?.lowercased(), scheme.hasPrefix("http") else { return nil }
+        return url
+    }
+
+    var body: some View {
+        if let webURL {
+            AsyncImage(url: webURL) { phase in
+                if let img = phase.image {
+                    img.resizable().scaledToFill()
+                } else {
+                    placeholder
+                }
+            }
+        } else if let artwork {
+            ArtworkImage(artwork, width: size)
+        } else {
+            placeholder
+        }
+    }
+
+    private var placeholder: some View {
+        Color.white.opacity(0.06)
+            .overlay(Image(systemName: "music.note").font(.system(size: iconSize, weight: .thin)).foregroundStyle(.secondary))
+    }
+}
+
 private struct HomeRowView: View {
     let row: HomeRow
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: row.artworkURL) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                } else {
-                    Color.white.opacity(0.06)
-                        .overlay(Image(systemName: "music.note").font(.system(size: 16)).foregroundStyle(.secondary))
-                }
-            }
-            .frame(width: 48, height: 48)
+            HomeArtwork(url: row.artworkURL, artwork: row.artwork, size: 48, iconSize: 16)
+                .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).font(.callout).foregroundStyle(.white).lineLimit(1)
