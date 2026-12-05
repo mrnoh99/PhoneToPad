@@ -8,6 +8,7 @@ struct DiagnosticsView: View {
     @ObservedObject private var log = AppLog.shared
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    @State private var keepAlive = false
 
     var body: some View {
         NavigationStack {
@@ -19,6 +20,16 @@ struct DiagnosticsView: View {
                     row("Multipeer", net.statusDetail)
                     if let ms = net.rttMs { row("지연", String(format: "%.0f ms", ms)) }
                     if !net.connectedPeerNames.isEmpty { row("상대 기기", net.connectedPeerNames.joined(separator: ", ")) }
+                }
+
+                Section {
+                    Toggle("백그라운드에서도 계속 작동", isOn: $keepAlive)
+                        .onChange(of: keepAlive) { _, on in
+                            BackgroundKeepAlive.setEnabled(on)
+                            BackgroundKeepAlive.shared.apply(enabled: on)
+                        }
+                } header: { Text("백그라운드") } footer: {
+                    Text("무음 오디오로 앱이 멈추지 않게 합니다(다른 앱 소리와 섞임). 아이폰(리모컨)은 켜 두어도 안전합니다. 아이패드(플레이어)는 DAC 샘플레이트에 영향을 줄 수 있어 기본 꺼짐 — 화면 분할이 가장 안정적입니다.")
                 }
 
                 Section("앱 정보") {
@@ -87,6 +98,7 @@ struct DiagnosticsView: View {
             }
             .navigationTitle("연결 진단")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { keepAlive = BackgroundKeepAlive.isEnabled(isRemote: app.role == .remote) }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } } }
         }
     }

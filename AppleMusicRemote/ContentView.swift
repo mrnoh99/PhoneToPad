@@ -21,8 +21,13 @@ struct ContentView: View {
         .tint(app.themeAccent)              // Classical 이면 마룬, 아니면 앨범아트 포인트 컬러
         // 앱이 다시 활성화되면(백그라운드/잠금 복귀) 끊긴 연결을 재시도한다.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.onBecomeActive() }
-            if phase == .background, app.role == .remote { app.fw.appDidEnterBackground() }
+            let keep = BackgroundKeepAlive.isEnabled(isRemote: app.role == .remote) && app.role != .unset
+            if phase == .active { BackgroundKeepAlive.shared.apply(enabled: keep); app.onBecomeActive() }
+            // 백그라운드 유지가 켜져 있으면 FWPlayer 연결을 끊지 않는다
+            if phase == .background, app.role == .remote, !keep { app.fw.appDidEnterBackground() }
+        }
+        .onChange(of: app.role) { _, role in
+            BackgroundKeepAlive.shared.apply(enabled: role != .unset && BackgroundKeepAlive.isEnabled(isRemote: role == .remote))
         }
     }
 

@@ -206,3 +206,9 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 - 단, 두 엔진이 같은 DAC 를 동시에 재생하지 않도록 한쪽만 활성(엔진 전환 로직 유지).
 - background 유지 옵션(실험 스위치)은 필요성이 낮아져 보류.
 - build 103 기기 확인: Apple Music 재생 중 샘플레이트 숫자를 숨기는 동작이 정상(FWPlayer 96 뒤에도 96 이 남지 않음).
+
+## 13. 백그라운드 유지 (build 104)
+- `BackgroundKeepAlive`: 무음 오디오(.playback + mixWithOthers) 반복으로 앱이 멈추지 않게 함. Info.plist `UIBackgroundModes=audio`.
+- 기본값: 리모컨(아이폰) 켜짐, 플레이어(아이패드) 꺼짐(DAC 샘플레이트 간섭 우려; 아이패드는 화면 분할 권장). 토글: 연결 진단 화면 › 백그라운드.
+- 켜진 상태에서는 백그라운드 진입 시 FWPlayer 연결을 끊지 않음(ContentView).
+- 미검증: 기기에서 잠금/다른 앱 전환 후 연결 유지 여부. 무음 세션이 Music 재생·SACD 레이트에 영향을 주는지 확인 필요.
