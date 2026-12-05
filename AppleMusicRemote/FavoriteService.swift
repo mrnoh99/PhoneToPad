@@ -49,7 +49,7 @@ enum FavoriteService {
             do {
                 let response = try await MusicDataRequest(urlRequest: request).response()
                 succeeded = true
-                let code = response.urlResponse.statusCode
+                let code = (response.urlResponse as? HTTPURLResponse)?.statusCode ?? 0
                 let body = String(data: response.data.prefix(80), encoding: .utf8) ?? ""
                 summary.append("\(label) 성공(HTTP \(code)\(body.isEmpty ? "" : " " + body))")
                 AppLog.shared.add("즐겨찾기", "\(label) 성공 HTTP \(code) \(body)")
