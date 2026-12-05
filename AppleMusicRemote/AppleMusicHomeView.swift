@@ -188,7 +188,8 @@ struct AppleMusicHomeView: View {
     /// For You — 개인화 추천 섹션 (사용자 계정 기반)
     /// 홈: 최근 재생 + 개인 맞춤 추천. 한쪽이 실패해도 다른 쪽은 보여준다.
     private func loadForYou() async -> [HomeSection] {
-        var result: [HomeSection] = []
+        // 재즈·클래식 인기 플레이리스트를 맨 앞에 둔다
+        var result: [HomeSection] = await loadGenreCharts(playlists: true)
         if let recent = try? await loadRecentlyPlayed(), !recent.isEmpty {
             result.append(HomeSection(title: "최근 재생", rows: recent))
         }
@@ -224,23 +225,29 @@ struct AppleMusicHomeView: View {
     }
 
     /// 인기 차트 (앨범/플레이리스트/노래)
-    /// 재즈·클래식 인기 앨범 — '새로운 음악' 맨 앞에 보여 준다. 장르 이름은 저장소 언어를 따르므로(재즈/Jazz, 클래식/Classical) 둘 다 찾는다.
-    /// 장르를 못 찾거나 조회가 실패하면 그 줄만 건너뛴다.
-    private func loadGenreCharts() async -> [HomeSection] {
+    /// 재즈·클래식 인기 차트 — 맨 앞에 보여 준다. '새로운 음악'은 앨범, '홈'은 플레이리스트로 달리해 두 화면이 같아 보이지 않게 한다.
+    /// 장르 이름은 저장소 언어를 따르므로(재즈/Jazz, 클래식/Classical) 둘 다 찾는다. 못 찾거나 조회가 실패하면 그 줄만 건너뛴다.
+    private func loadGenreCharts(playlists: Bool) async -> [HomeSection] {
         guard let genres = try? await MusicCatalogResourceRequest<Genre>().response().items else { return [] }
-        let wanted: [(keys: [String], title: String)] = [
-            (["재즈", "jazz"], "재즈 인기 앨범"),
-            (["클래식", "classical"], "클래식 인기 앨범"),
+        let wanted: [(keys: [String], album: String, playlist: String)] = [
+            (["재즈", "jazz"], "재즈 인기 앨범", "재즈 인기 플레이리스트"),
+            (["클래식", "classical"], "클래식 인기 앨범", "클래식 인기 플레이리스트"),
         ]
         var out: [HomeSection] = []
         for w in wanted {
             let match = genres.first { w.keys.contains($0.name.lowercased()) }
                 ?? genres.first { g in w.keys.contains { g.name.lowercased().contains($0) } }
             guard let genre = match else { continue }
-            var req = MusicCatalogChartsRequest(genre: genre, kinds: [.mostPlayed], types: [Album.self])
+            var req = MusicCatalogChartsRequest(genre: genre, kinds: [.mostPlayed],
+                                                types: playlists ? [Playlist.self] : [Album.self])
             req.limit = 16
-            if let resp = try? await req.response(), let chart = resp.albumCharts.first, !chart.items.isEmpty {
-                out.append(HomeSection(title: w.title, rows: chart.items.map(albumRow)))
+            guard let resp = try? await req.response() else { continue }
+            if playlists {
+                if let chart = resp.playlistCharts.first, !chart.items.isEmpty {
+                    out.append(HomeSection(title: w.playlist, rows: chart.items.map(playlistRow)))
+                }
+            } else if let chart = resp.albumCharts.first, !chart.items.isEmpty {
+                out.append(HomeSection(title: w.album, rows: chart.items.map(albumRow)))
             }
         }
         return out
@@ -248,7 +255,7 @@ struct AppleMusicHomeView: View {
 
     private func loadCharts() async throws -> [HomeSection] {
         // 재즈·클래식 인기 앨범을 맨 앞에, 그 뒤에 가장 많이 재생 + 오늘의 전 세계 톱 + 내 지역(도시) 톱 — 종류가 다양해 홈과 달라지고 매일 바뀐다
-        let genreSections = await loadGenreCharts()
+        let genreSections = await loadGenreCharts(playlists: false)
         var req = MusicCatalogChartsRequest(kinds: [.mostPlayed, .dailyGlobalTop, .cityTop],
                                             types: [Album.self, Playlist.self, Song.self])
         req.limit = 16
