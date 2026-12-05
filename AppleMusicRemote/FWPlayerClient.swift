@@ -71,6 +71,15 @@ final class FWPlayerClient: ObservableObject {
     private var lastMessageDate = Date()
     private var isBackgrounded = false
     private var started = false
+    /// 연결하려는 플레이어의 Bonjour 이름(주소가 바뀌어도 같은 플레이어인지 알아보는 기준)
+    private var currentPlayerName: String?
+    /// Bonjour 로 찾은 최신 주소 / 지난번에 연결했던 주소(IPv4). 첫 시도는 지난번 주소로 바로, 안 되면 Bonjour 주소로.
+    private var bonjourEndpoint: NWEndpoint?
+    private var directEndpoint: NWEndpoint?
+    /// 이번 찾기에서 연결을 시도한 횟수(첫 시도만 지난번 주소를 우선)
+    private var attempt = 0
+    private var browserBackoff: TimeInterval = 2
+    private var browserRestartTask: Task<Void, Never>?
 
     // MARK: - 시작 · 중지
 
@@ -79,8 +88,25 @@ final class FWPlayerClient: ObservableObject {
         guard !started else { return }
         started = true
         status = .searching
+        attempt = 0
+        startBrowser()
+        // 지난번에 연결했던 주소가 있으면 찾기를 기다리지 않고 곧바로 붙어 본다 — Bonjour 이름 찾기와 주소 확인에 걸리는 시간을 건너뛴다.
+        if endpoint == nil, let direct = Self.cachedDirectEndpoint() {
+            directEndpoint = direct.endpoint
+            endpoint = direct.endpoint
+            currentPlayerName = direct.name
+            playerName = direct.name
+            AppLog.shared.add("FWPlayer", "지난번 주소로 바로 연결 시도 — \(direct.host)")
+            connect()
+        }
+    }
+
+    /// Bonjour 찾기. 실패하면(예: DNS-SD 가 일시적으로 NoMemory 를 돌려줌) 멈추지 않고 잠시 뒤 다시 시작한다.
+    private func startBrowser() {
+        guard started, browser == nil else { return }
         let params = NWParameters()
-        params.includePeerToPeer = true
+        // PhoneToPad 의 LAN 연결과 같게: 같은 공유기 경로만 쓴다. AWDL 을 타면 주소 확인이 느리고 들쭉날쭉하다.
+        params.includePeerToPeer = false
         let browser = NWBrowser(for: .bonjour(type: fwRemoteServiceType, domain: nil), using: params)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap { r -> FWDiscoveredPlayer? in
@@ -90,34 +116,86 @@ final class FWPlayerClient: ObservableObject {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             DispatchQueue.main.async { self?.playersFound(found) }
         }
-        browser.stateUpdateHandler = { state in
-            if case .failed(let error) = state { AppLog.shared.add("FWPlayer", "찾기 실패 — \(error)") }
+        browser.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async { self?.browserStateChanged(state) }
         }
         browser.start(queue: browserQueue)
         self.browser = browser
         AppLog.shared.add("FWPlayer", "FWPlayer 찾기 시작")
     }
 
-    /// 역할을 바꾸거나 앱을 끝낼 때: 찾기와 연결을 모두 멈춘다(저장한 PIN 은 남긴다).
+    private func browserStateChanged(_ state: NWBrowser.State) {
+        switch state {
+        case .ready:
+            browserBackoff = 2
+            AppLog.shared.add("FWPlayer", "찾기 준비됨")
+        case .waiting(let error):
+            AppLog.shared.add("FWPlayer", "찾기 대기 — \(error) (로컬 네트워크 권한을 확인하세요)")
+        case .failed(let error):
+            AppLog.shared.add("FWPlayer", "찾기 실패 — \(error) (\(Int(browserBackoff))초 뒤 다시 시작)")
+            browser?.cancel()
+            browser = nil
+            scheduleBrowserRestart()
+        default:
+            break
+        }
+    }
+
+    private func scheduleBrowserRestart() {
+        guard started, browserRestartTask == nil else { return }
+        let delay = browserBackoff
+        browserBackoff = min(browserBackoff * 2, 10)
+        browserRestartTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            await MainActor.run {
+                guard let self, !Task.isCancelled else { return }
+                self.browserRestartTask = nil
+                self.startBrowser()
+            }
+        }
+    }
+
+    /// 역할을 바꾸거나 앱을 끝낼 때: 찾기와 연결을 모두 멈춘다(저장한 PIN 과 지난번 주소는 남긴다).
     func stop() {
         started = false
         browser?.cancel()
         browser = nil
+        browserRestartTask?.cancel()
+        browserRestartTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         teardown()
         players = []
         endpoint = nil
+        bonjourEndpoint = nil
+        directEndpoint = nil
+        currentPlayerName = nil
         resetCachedData()
         status = .idle
         needsPINEntry = false
     }
 
-    /// 찾기를 처음부터 다시(연결이 안 될 때 수동으로)
+    /// 찾기를 처음부터 다시(연결이 안 될 때 수동으로). 막 취소한 직후 곧바로 새로 만들면 DNS-SD 가 실패할 수 있어 잠깐 쉰다.
     func rescan() {
-        guard started else { return }
-        stop()
-        start()
+        guard started else { start(); return }
+        AppLog.shared.add("FWPlayer", "다시 찾기")
+        browser?.cancel()
+        browser = nil
+        browserRestartTask?.cancel()
+        browserRestartTask = nil
+        browserBackoff = 2
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        teardown()
+        resetCachedData()
+        endpoint = nil
+        bonjourEndpoint = nil
+        directEndpoint = nil
+        currentPlayerName = nil
+        players = []
+        attempt = 0
+        status = .searching
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.startBrowser() }
     }
 
     // MARK: - 찾은 플레이어
@@ -125,20 +203,58 @@ final class FWPlayerClient: ObservableObject {
     private func playersFound(_ found: [FWDiscoveredPlayer]) {
         players = found
         guard started else { return }
-        if let current = endpoint, found.contains(where: { $0.endpoint == current }) { return }   // 이미 그 플레이어
+        // 이미 연결하려는 플레이어가 보이면 연결을 다시 만들지 않는다(같은 서비스가 주소만 조금 달리 올 수 있음).
+        // 최신 Bonjour 주소만 기억해 두고, 지난번 주소로 시도하다 안 되면 다음 시도에서 이것을 쓴다.
+        if let name = currentPlayerName, let match = found.first(where: { $0.name == name }) {
+            bonjourEndpoint = match.endpoint
+            if endpoint == nil {
+                endpoint = match.endpoint
+                connect()
+            }
+            return
+        }
         // 연결할 플레이어: 마지막에 쓴 것, 없으면 하나뿐일 때 그것
         let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
         let choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
-        if let choice { connect(to: choice) } else if found.isEmpty, !isConnected { status = .searching }
+        if let choice { connect(to: choice) }
     }
 
     /// 지정한 플레이어에 연결한다(여럿이 보일 때 사용자가 고른 경우 포함).
     func connect(to player: FWDiscoveredPlayer) {
         UserDefaults.standard.set(player.name, forKey: Self.lastPlayerKey)
         playerName = player.name
+        currentPlayerName = player.name
+        bonjourEndpoint = player.endpoint
         endpoint = player.endpoint
+        attempt = 0
         reconnectDelay = 1
         connect()
+    }
+
+    // MARK: - 지난번 주소(빠른 연결)
+
+    private static let cacheHostKey = "fwplayer.lastHost"
+    private static let cachePortKey = "fwplayer.lastPort"
+    private static let cacheNameKey = "fwplayer.lastName"
+
+    private static func cachedDirectEndpoint() -> (endpoint: NWEndpoint, host: String, name: String)? {
+        let d = UserDefaults.standard
+        guard let host = d.string(forKey: cacheHostKey), !host.isEmpty,
+              let name = d.string(forKey: cacheNameKey),
+              let port = NWEndpoint.Port(rawValue: UInt16(truncatingIfNeeded: d.integer(forKey: cachePortKey))),
+              port.rawValue != 0 else { return nil }
+        return (.hostPort(host: NWEndpoint.Host(host), port: port), host, name)
+    }
+
+    /// 연결이 붙으면 그 주소(IPv4 만)를 기억해 다음에 바로 쓴다. IP 가 바뀌어 안 붙으면 Bonjour 주소로 넘어가고 새 주소로 덮어쓴다.
+    private func rememberAddress(of link: FWLink) {
+        guard let remote = link.remoteEndpoint, case let .hostPort(host, port) = remote, case let .ipv4(address) = host else { return }
+        let text = address.debugDescription
+        let ip = text.components(separatedBy: "%").first ?? text
+        let d = UserDefaults.standard
+        d.set(ip, forKey: Self.cacheHostKey)
+        d.set(Int(port.rawValue), forKey: Self.cachePortKey)
+        if let name = currentPlayerName { d.set(name, forKey: Self.cacheNameKey) }
     }
 
     // MARK: - 연결
@@ -149,11 +265,17 @@ final class FWPlayerClient: ObservableObject {
         tcp.keepaliveIdle = 4
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
-        return NWParameters(tls: nil, tcp: tcp)
+        let params = NWParameters(tls: nil, tcp: tcp)
+        params.includePeerToPeer = false   // 같은 공유기 경로만(AWDL 을 타지 않는다)
+        return params
     }
 
     private func connect() {
-        guard let endpoint, started else { return }
+        guard started else { return }
+        // 첫 시도는 지난번 주소(있으면)로 바로, 그다음부터는 Bonjour 로 찾은 최신 주소를 우선한다
+        if attempt > 0, let fresh = bonjourEndpoint { endpoint = fresh }
+        guard let endpoint else { return }
+        attempt += 1
         teardown()
         resetCachedData()
         status = .connecting
@@ -162,17 +284,21 @@ final class FWPlayerClient: ObservableObject {
         AppLog.shared.add("FWPlayer", "연결 중 — \(playerName ?? "")")
         let connection = NWConnection(to: endpoint, using: Self.tcpParameters)
         let link = FWLink(connection: connection)
-        link.onStateChange = { [weak self] state in
+        link.onStateChange = { [weak self, weak link] state in
             guard let self else { return }
             switch state {
             case .ready:
+                AppLog.shared.add("FWPlayer", "TCP 연결됨 — 인사 대기")
+                if let link { self.rememberAddress(of: link) }
+                self.attempt = 0
                 self.reconnectTask?.cancel()
                 self.reconnectTask = nil
                 self.connectWatchdogTask?.cancel()
                 self.connectWatchdogTask = nil
                 self.reconnectDelay = 1
-            case .waiting:
+            case .waiting(let error):
                 // 백그라운드에서 돌아온 직후 같은 때: 실패로 끝내지 않고 다시 시도한다
+                AppLog.shared.add("FWPlayer", "연결 대기 — \(error)")
                 self.status = .connecting
                 self.scheduleReconnect()
             case .failed(let error):
@@ -195,13 +321,14 @@ final class FWPlayerClient: ObservableObject {
         startConnectWatchdog()
     }
 
-    /// 6초 안에 TCP 가 안 올라오면(도달할 수 없는 주소로 멈춘 경우 등) 새로 시도한다
+    /// 4초 안에 응답이 없으면(도달할 수 없는 주소로 멈춘 경우 등) 새로 시도한다
     private func startConnectWatchdog() {
         connectWatchdogTask?.cancel()
         connectWatchdogTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             await MainActor.run {
                 guard let self, self.status == .connecting, !self.isBackgrounded else { return }
+                AppLog.shared.add("FWPlayer", "4초 안에 응답이 없어 다시 연결(아이패드에서 FWPlayer 가 앞에 있는지 확인)")
                 self.reconnect()
             }
         }

@@ -31,6 +31,9 @@ final class FWLink {
         self.connection = connection
     }
 
+    /// 연결된 상대의 주소(연결이 붙은 뒤에 읽을 수 있다)
+    var remoteEndpoint: NWEndpoint? { connection.currentPath?.remoteEndpoint }
+
     func start() {
         connection.stateUpdateHandler = { [weak self] state in
             DispatchQueue.main.async {
