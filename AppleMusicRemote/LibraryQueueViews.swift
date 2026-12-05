@@ -12,6 +12,8 @@ struct QueueView: View {
     let onPlay: (LibraryItem?, Bool?) -> Void
     @Environment(\.dismiss) private var dismiss
     /// 이동 손잡이를 끄는 중인 곡과 세로 이동량, 행 높이(측정값)
+    /// 길게 누른 메뉴에서 '플레이리스트에 추가'로 고른 곡
+    @State private var pickerSong: LibraryItem?
     @State private var dragID: String?
     @State private var dragY: CGFloat = 0
     @State private var rowHeight: CGFloat = 56
@@ -121,6 +123,16 @@ struct QueueView: View {
                                     }
                                 }
                                 .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우지 않는다
+                                .contextMenu {
+                                    let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist)
+                                    TrackActions(app: app, item: song, onAddToPlaylist: {
+                                        app.requestLibrary(.playlistTree)
+                                        pickerSong = song
+                                    }, onPlayFromHere: {
+                                        // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
+                                        app.playEntries(Array(managedRows[index...]))
+                                    })
+                                }
                             }
                             .onDelete { offsets in
                                 var ids = managedRows.map(\.id)
@@ -153,7 +165,10 @@ struct QueueView: View {
                                                    leading: .number(item.number ?? index + 1))
                                     }
                                     .buttonStyle(.plain)
-                                    TrackMenu(app: app, item: item)
+                                    TrackMenu(app: app, item: item, onPlayFromHere: {
+                                        onPlay(item, shuffleOn)
+                                        dismiss()
+                                    })
                                 }
                             }
                         }
@@ -168,6 +183,9 @@ struct QueueView: View {
             }
             .onAppear { app.sendCommand(.requestQueue) }
             .onDisappear { app.flushQueueEdit() }
+            .sheet(item: $pickerSong) { song in
+                PlaylistPickerSheet(app: app, song: song)
+            }
         }
         .presentationDetents([.large])
     }
@@ -192,14 +210,16 @@ struct QueueView: View {
 struct TrackMenu: View {
     @ObservedObject var app: AppModel
     let item: LibraryItem
+    /// '여기서부터 재생' — 이 곡이 속한 목록에서 이 곡부터 끝까지 재생(목록마다 방식이 달라 호출한 쪽이 정한다)
+    var onPlayFromHere: (() -> Void)? = nil
     @State private var showPlaylistPicker = false
 
     var body: some View {
         Menu {
-            TrackActions(app: app, item: item) {
+            TrackActions(app: app, item: item, onAddToPlaylist: {
                 app.requestLibrary(.playlistTree)   // 목록이 없으면 받아 둔다
                 showPlaylistPicker = true
-            }
+            }, onPlayFromHere: onPlayFromHere)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body)
@@ -221,14 +241,29 @@ struct TrackActions: View {
     let item: LibraryItem
     /// "플레이리스트에 추가" — 선택 시트는 호출한 쪽이 띄운다
     let onAddToPlaylist: () -> Void
+    /// "여기서부터 재생" — 목록 안에서 이 곡부터 끝까지. 정해 주지 않으면 항목을 보이지 않는다.
+    var onPlayFromHere: (() -> Void)? = nil
 
     var body: some View {
+        // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서
+        Button {
+            Haptics.light()
+            app.playEntries([app.queueEntry(item)])
+        } label: { Label("지금 재생", systemImage: "play.fill") }
+        if let onPlayFromHere {
+            Button {
+                Haptics.light()
+                onPlayFromHere()
+            } label: { Label("여기서부터 재생", systemImage: "play.square.stack") }
+        }
+
+        Divider()
         Button {
             app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
-        } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        } label: { Label("다음에 추가", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button {
             app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
-        } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+        } label: { Label("맨 뒤에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
 
         Divider()
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }

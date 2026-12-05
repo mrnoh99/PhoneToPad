@@ -607,6 +607,17 @@ final class AppModel: ObservableObject {
     }
 
     /// 라이브러리 항목을 아이패드에서 재생하고 Now Playing 탭으로 돌아간다.
+    /// 지정한 곡들을 이 순서의 재생 큐로 만들어 첫 곡부터 재생한다('지금 재생' / '여기서부터 재생').
+    func playEntries(_ entries: [QueueEntry]) {
+        guard !entries.isEmpty else { return }
+        playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries))
+    }
+
+    /// 목록 곡 → 대기열 항목
+    func queueEntry(_ item: LibraryItem) -> QueueEntry {
+        QueueEntry(id: item.id, title: item.title, artist: item.artistName)
+    }
+
     func playLibrary(_ request: PlayLibraryRequest, showNowPlaying: Bool = true) {
         multipeer.send(Packet(command: CommandMessage(command: .playLibrary, play: request)))
         // 새 곡 정보가 올 때까지 이전 곡이 그대로 보이지 않도록 '재생 준비 중' 으로 표시한다.

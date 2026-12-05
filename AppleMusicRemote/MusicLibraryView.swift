@@ -903,28 +903,28 @@ struct TrackList: View {
                                            highlight: current ? accent : nil)
                             }
                             .buttonStyle(.plain)
-                            TrackMenu(app: app, item: item)
+                            TrackMenu(app: app, item: item, onPlayFromHere: { onSelect(item) })
                         }
                         .id(item.id)
                         // Apple Music 처럼: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 맨 뒤에 재생
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button {
                                 app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
-                            } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                            } label: { Label("다음에 추가", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                 .tint(.blue)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button {
                                 app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
-                            } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+                            } label: { Label("맨 뒤에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                 .tint(.orange)
                         }
                         // 길게 누르면 ⋯ 메뉴와 같은 항목
                         .contextMenu {
-                            TrackActions(app: app, item: item) {
+                            TrackActions(app: app, item: item, onAddToPlaylist: {
                                 app.requestLibrary(.playlistTree)
                                 pickerSong = item
-                            }
+                            }, onPlayFromHere: { onSelect(item) })
                         }
                     }
                     .onMove(perform: onMove)
@@ -1223,14 +1223,14 @@ private struct FullAlbumInlineList: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!playable)
-                            if let item { TrackMenu(app: app, item: item) }
+                            if let item { TrackMenu(app: app, item: item, onPlayFromHere: { if playable { onPlay(tr) } }) }
                         }
                         .id(idx)
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             if let item {
                                 Button {
                                     app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: true)
-                                } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                                } label: { Label("다음에 추가", systemImage: "text.line.first.and.arrowtriangle.forward") }
                                     .tint(.blue)
                             }
                         }
@@ -1238,16 +1238,16 @@ private struct FullAlbumInlineList: View {
                             if let item {
                                 Button {
                                     app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, next: false)
-                                } label: { Label("맨 뒤에 재생", systemImage: "text.line.last.and.arrowtriangle.forward") }
+                                } label: { Label("맨 뒤에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
                                     .tint(.orange)
                             }
                         }
                         .contextMenu {
                             if let item {
-                                TrackActions(app: app, item: item) {
+                                TrackActions(app: app, item: item, onAddToPlaylist: {
                                     app.requestLibrary(.playlistTree)
                                     pickerSong = item
-                                }
+                                }, onPlayFromHere: { if playable { onPlay(tr) } })
                             }
                         }
                     }

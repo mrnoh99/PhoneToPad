@@ -817,6 +817,20 @@ final class MusicLibraryProvider {
     func play(_ request: PlayLibraryRequest) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
 
+        // 지정한 곡들(보관함/스트리밍 섞임)을 그대로 큐로 재생: '지금 재생' · '여기서부터 재생'
+        if let entries = request.queue, !entries.isEmpty {
+            if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
+            lastPlayedPlaylistID = nil
+            let descriptors = makeDescriptors(entries)
+            guard let first = descriptors.first else { return false }
+            managedQueue = entries
+            player.setQueue(with: first)
+            startPlayback(isCorrect: { true }, fix: {}, afterPrepare: { [weak self] in
+                for d in descriptors.dropFirst() { self?.player.append(d) }
+            })
+            return true
+        }
+
         // 임의의 store ID 목록(플레이리스트 등)을 그대로 큐로 재생
         if let storeIDs = request.storeIDs, !storeIDs.isEmpty {
             if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
@@ -984,14 +998,25 @@ final class MusicLibraryProvider {
                 storeIDs = []
             }
         }
+        // 보관함 곡이 많으면 곡마다 질의하지 않고 한 번에 읽어 찾는다
+        var byID: [UInt64: MPMediaItem]?
+        if entries.filter({ !$0.id.hasPrefix(Self.storePrefix) }).count > 30 {
+            var all: [UInt64: MPMediaItem] = [:]
+            for it in MPMediaQuery.songs().items ?? [] { all[it.persistentID] = it }
+            byID = all
+        }
         for e in entries {
             if e.id.hasPrefix(Self.storePrefix) {
                 if !libItems.isEmpty { flush() }
                 storeIDs.append(String(e.id.dropFirst(Self.storePrefix.count)))
             } else if let pid = UInt64(e.id) {
-                let q = MPMediaQuery.songs()
-                q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
-                guard let item = q.items?.first else { continue }
+                var found: MPMediaItem? = byID?[pid]
+                if byID == nil {
+                    let q = MPMediaQuery.songs()
+                    q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
+                    found = q.items?.first
+                }
+                guard let item = found else { continue }
                 if !storeIDs.isEmpty { flush() }
                 libItems.append(item)
             }
@@ -1054,13 +1079,15 @@ final class MusicLibraryProvider {
     }
 
     /// prepareToPlay 완료 후 시작 곡을 확인·보정하고 재생한다.
-    private func startPlayback(isCorrect: @escaping () -> Bool, fix: @escaping () -> Void) {
+    private func startPlayback(isCorrect: @escaping () -> Bool, fix: @escaping () -> Void,
+                               afterPrepare: (() -> Void)? = nil) {
         playGeneration += 1
         let generation = playGeneration
         let finish: () -> Void = { [weak self] in
             guard let self, generation == self.playGeneration else { return }
             let wasWrong = !isCorrect()
             if wasWrong { fix() }
+            afterPrepare?()
             self.player.play()
             self.onPlaybackStarted?()
             // 보정이 필요했던 경우에만, 반영이 늦을 수 있어 한 번 더 확인 (사용자의 다음곡 조작을 되돌리지 않도록)

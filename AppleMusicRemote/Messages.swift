@@ -220,6 +220,9 @@ struct PlayLibraryRequest: Codable, Equatable {
     /// storeIDs 와 같은 순서의 곡 제목, 그리고 아티스트 — 아이패드의 재생 대기열 목록에 이름을 표시하기 위해(선택)
     var storeTitles: [String]? = nil
     var storeArtist: String? = nil
+    /// 이 항목들(보관함 곡 ID 또는 "store:ID")을 이 순서 그대로 재생 큐로 만든다 — '지금 재생'(한 곡)과
+    /// 보관함이 아닌 목록에서의 '여기서부터 재생'에 쓴다. 대기열 화면에 이름이 보이도록 제목·아티스트를 함께 보낸다.
+    var queue: [QueueEntry]? = nil
     /// 리모컨의 '내 순서'. 지정하면 컬렉션 곡을 이 ID 순서로 큐에 넣는다(없는 곡은 원래 순서로 뒤에).
     var orderedIDs: [String]? = nil
     /// 전체 곡(songLibrary) 재생 시 화면에서 고른 정렬 — 이 순서로 큐를 만든다. nil 이면 제목순.
