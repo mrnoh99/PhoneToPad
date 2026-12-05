@@ -816,6 +816,7 @@ final class MusicLibraryProvider {
     @discardableResult
     func play(_ request: PlayLibraryRequest) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
+        dirtyAnchorID = nil   // 새로 재생을 시작하면 보류 중이던 대기열 편집은 필요 없다
 
         // 지정한 곡들(보관함/스트리밍 섞임)을 그대로 큐로 재생: '지금 재생' · '여기서부터 재생'
         if let entries = request.queue, !entries.isEmpty {
@@ -966,10 +967,12 @@ final class MusicLibraryProvider {
         return true
     }
 
-    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐를 지금 곡부터 새로 짠다.
-    /// systemMusicPlayer 에는 항목 삭제·이동 API 가 없고(변경 가능한 큐 트랜잭션은 앱 전용 플레이어에만 있다),
-    /// 큐를 다시 만들면 지금 곡이 잠깐 멈칫한다. 재생 위치를 복원해 끊김을 줄이고, 같은 큐면 아무것도 하지 않는다.
-    /// 메인 스레드에서 호출.
+    /// 대기열 편집이 있었을 때 그 순간의 지금 곡(항목 ID). 곡이 이것에서 바뀌는 순간 새 순서를 시스템 큐에 적용한다.
+    private var dirtyAnchorID: String?
+
+    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐(화면에 보이는 순서)만 바로 고치고, 시스템 재생 큐는
+    /// 건드리지 않는다. systemMusicPlayer 에는 항목 삭제·이동 API 가 없어 큐를 다시 만들어야 하는데 그러면 지금 곡이 멈칫하므로,
+    /// 곡이 넘어가는 순간(applyPendingQueueEdit)에 적용한다. 메인 스레드에서 호출.
     func setQueueOrder(_ ids: [String]) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized, let cur = player.nowPlayingItem else { return false }
         let store = cur.playbackStoreID
@@ -977,10 +980,45 @@ final class MusicLibraryProvider {
                                          storeID: (store.isEmpty || store == "0") ? nil : store)
         guard let newQueue = QueueLogic.applying(order: ids, to: managedQueue, cur: current),
               let start = QueueLogic.index(of: current, in: newQueue) else { return false }
-        if newQueue == managedQueue { return true }   // 바뀐 것이 없으면 재생을 건드리지 않는다
+        if newQueue == managedQueue { return true }
+        // 편집이 이어질 때 기준(편집 시작 시점의 지금 곡)은 처음 것을 유지한다
+        if dirtyAnchorID == nil { dirtyAnchorID = newQueue[start].id }
         managedQueue = newQueue
-        rebuildQueue(current: cur, upcoming: Array(newQueue[start...]))
+        AppLog.shared.add("대기열", "편집 기록 — 곡이 넘어갈 때 적용 (남은 \(newQueue.count - start - 1)곡)")
         return true
+    }
+
+    /// 곡이 바뀌었을 때 호출: 보류된 대기열 편집이 있으면 편집한 순서의 다음 곡부터 큐를 다시 만들어 이어 재생한다.
+    /// 곡 사이에서 일어나는 전환이라 재생 중간에 멈칫하지 않는다(넘어간 곡의 첫 부분이 잠깐 들릴 수 있다).
+    func applyPendingQueueEdit(itemID: String?, storeID: String?) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.applyPendingQueueEdit(itemID: itemID, storeID: storeID) }
+            return
+        }
+        guard let anchor = dirtyAnchorID else { return }
+        let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        if cur.matches(anchor) { return }   // 아직 같은 곡
+        dirtyAnchorID = nil
+        guard let ai = managedQueue.firstIndex(where: { $0.id == anchor }), ai + 1 < managedQueue.count else { return }
+        let entries = Array(managedQueue[(ai + 1)...])
+        let descriptors = makeDescriptors(entries)
+        guard let first = descriptors.first else { return }
+        // 시스템이 넘어간 곡이 이미 편집한 순서의 다음 곡이면 재생 위치를 지키고, 아니면 처음부터 시작한다
+        let alreadyRight = cur.matches(entries[0].id)
+        let position = alreadyRight ? player.currentPlaybackTime : 0
+        let wasPlaying = player.playbackState == .playing
+        managedQueueSetAt = Date()   // 방금 큐를 다시 만들었으니 '앱이 만든 재생이 아니다' 판정을 잠시 미룬다
+        AppLog.shared.add("대기열", "곡 전환 — 편집한 순서 적용 (\(entries.count)곡, 구간 \(descriptors.count)개)")
+        player.setQueue(with: first)
+        player.prepareToPlay { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for d in descriptors.dropFirst() { self.player.append(d) }
+                if position > 0 { self.player.currentPlaybackTime = position }
+                if wasPlaying { self.player.play() }
+                self.onPlaybackStarted?()
+            }
+        }
     }
 
     /// 대기열 항목들을 같은 종류(보관함 곡 / 스트리밍 곡)가 이어지는 구간별 디스크립터로 만든다.
@@ -1023,27 +1061,6 @@ final class MusicLibraryProvider {
         }
         flush()
         return descriptors
-    }
-
-    /// 대기열 편집의 대체 수단: 지금 곡부터 큐를 다시 만들고 재생 위치를 복원한다.
-    private func rebuildQueue(current cur: MPMediaItem, upcoming: [QueueEntry]) {
-        // 지금 곡부터 끝까지를 한 번에 큐로 만든다(같은 종류면 디스크립터 하나). 종류가 섞이면 나머지는 큐가 준비된 뒤 덧붙인다.
-        var descriptors = makeDescriptors(upcoming)
-        if descriptors.isEmpty {
-            descriptors = [MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [cur]))]
-        }
-        let position = player.currentPlaybackTime
-        let wasPlaying = player.playbackState == .playing
-        AppLog.shared.add("대기열", "큐 다시 만듦 — \(upcoming.count)곡, 구간 \(descriptors.count)개")
-        player.setQueue(with: descriptors[0])
-        player.prepareToPlay { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                for d in descriptors.dropFirst() { self.player.append(d) }
-                self.player.currentPlaybackTime = position
-                if wasPlaying { self.player.play() }
-            }
-        }
     }
 
     /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.

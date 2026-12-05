@@ -301,26 +301,13 @@ extension AppModel {
         }
     }
 
-    /// 대기열 편집(순서 변경·삭제). `ids` = 지금 곡부터 남은 항목의 새 순서. 화면은 먼저 바꾸고 플레이어가 확정한다.
-    /// 플레이어의 큐를 다시 만들 때마다 지금 곡이 잠깐 멈칫하므로, 편집은 모아 두었다가 대기열 화면을 닫을 때(또는 30초 뒤) 한 번에 적용한다 — 편집하는 동안 소리가 끊기지 않는다.
+    /// 대기열 편집(순서 변경·삭제). `ids` = 지금 곡부터 남은 항목의 새 순서. 화면은 먼저 바꾸고 바로 플레이어에 보낸다.
+    /// 플레이어는 재생 중에는 손대지 않고, 곡이 넘어가는 순간에 새 순서를 적용한다.
     func editQueue(_ ids: [String]) {
         guard requireConnection() else { return }
         if let updated = QueueLogic.applying(order: ids, to: appQueue, cur: queueCurrent) { appQueue = updated }
         Haptics.light()
-        pendingQueueEdit = ids
-        queueEditWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.flushQueueEdit() }
-        queueEditWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
-    }
-
-    /// 모아 둔 대기열 편집을 지금 보낸다(대기열 화면을 닫을 때도 호출).
-    func flushQueueEdit() {
-        queueEditWork?.cancel()
-        queueEditWork = nil
-        guard let ids = pendingQueueEdit else { return }
-        pendingQueueEdit = nil
-        AppLog.shared.add("대기열", "편집 적용 — 남은 \(ids.count)곡")
+        AppLog.shared.add("대기열", "편집 요청 — 남은 \(ids.count)곡")
         if role == .player {
             _ = library.setQueueOrder(ids)
             return

@@ -146,9 +146,6 @@ final class AppModel: ObservableObject {
     }()
     /// 리모컨: 플레이어가 알려 준, 이 앱이 관리하는 재생 대기열
     @Published var appQueue: [QueueEntry] = []
-    /// 모아 두었다가 한꺼번에 보낼 대기열 편집(지금 곡부터 남은 항목의 새 순서)
-    var pendingQueueEdit: [String]?
-    var queueEditWork: DispatchWorkItem?
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
     @Published var pendingAlbumNav: LibraryCollectionRef?
     /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
@@ -344,8 +341,7 @@ final class AppModel: ObservableObject {
         }
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in
-            guard let self, self.pendingQueueEdit == nil else { return }   // 보내지 않은 편집이 있으면 화면을 덮어쓰지 않는다
-            self.appQueue = q.entries
+            self?.appQueue = q.entries
         }
         multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
         multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
@@ -440,6 +436,8 @@ final class AppModel: ObservableObject {
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
             let enriched = self.enrichNowPlaying(np)
+            // 곡이 넘어가는 순간: 보류된 대기열 편집(순서 변경·삭제)을 시스템 큐에 적용한다
+            self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID)
             // 앱이 만들지 않은 재생(다른 곡을 직접 재생)이면 낡은 대기열 기록을 비운다
             self.library.invalidateQueueIfForeign(itemID: enriched.itemID, storeID: enriched.storeID)
             self.sendNowPlayingToRemote(enriched)
