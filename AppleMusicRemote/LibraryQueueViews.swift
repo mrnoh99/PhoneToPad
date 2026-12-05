@@ -11,6 +11,8 @@ struct QueueView: View {
     /// (곡 or nil=처음부터, 셔플) → 재생
     let onPlay: (LibraryItem?, Bool?) -> Void
     @Environment(\.dismiss) private var dismiss
+    /// 끌어다 놓을 때 위쪽에 표시선을 그릴 대상 곡
+    @State private var dropTarget: String?
 
     private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) != 0 }
     private var repeatMode: Int { app.nowPlaying?.repeatMode ?? 0 }
@@ -63,26 +65,50 @@ struct QueueView: View {
                     List {
                         Section {
                             ForEach(managedRows) { e in
-                                LibraryRow(title: e.title, subtitle: e.artist,
-                                           leading: isCurrent(e) ? .playing : .icon("music.note"),
-                                           highlight: isCurrent(e) ? app.themeAccent : nil)
-                                    .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우거나 옮기지 않는다
-                                    .moveDisabled(isCurrent(e))
+                                HStack(spacing: 0) {
+                                    LibraryRow(title: e.title, subtitle: e.artist,
+                                               leading: isCurrent(e) ? .playing : .icon("music.note"),
+                                               highlight: isCurrent(e) ? app.themeAccent : nil)
+                                    // 이동 손잡이(≡): 끌어서 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
+                                    if !isCurrent(e) {
+                                        Image(systemName: "line.3.horizontal")
+                                            .font(.body)
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                            .draggable(e.id) {
+                                                Text(e.title).padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                            }
+                                            .accessibilityLabel("순서 이동")
+                                    }
+                                }
+                                .overlay(alignment: .top) {
+                                    if dropTarget == e.id { Rectangle().fill(app.themeAccent).frame(height: 2) }
+                                }
+                                // 이 곡 위치로 끌어다 놓으면 그 자리로 옮긴다(맨 앞의 재생 중인 곡 위로는 갈 수 없다)
+                                .dropDestination(for: String.self) { dropped, _ in
+                                    guard let moving = dropped.first else { return false }
+                                    var ids = managedRows.map(\.id)
+                                    guard let from = ids.firstIndex(of: moving), from > 0,
+                                          let to = ids.firstIndex(of: e.id), from != to else { return false }
+                                    let item = ids.remove(at: from)
+                                    ids.insert(item, at: min(max(to, 1), ids.count))
+                                    app.editQueue(ids)
+                                    return true
+                                } isTargeted: { targeted in
+                                    if targeted { dropTarget = e.id } else if dropTarget == e.id { dropTarget = nil }
+                                }
+                                .deleteDisabled(isCurrent(e))   // 재생 중인 곡은 지우지 않는다
                             }
                             .onDelete { offsets in
                                 var ids = managedRows.map(\.id)
                                 ids.remove(atOffsets: offsets)
                                 app.editQueue(ids)
                             }
-                            .onMove { from, to in
-                                var ids = managedRows.map(\.id)
-                                ids.move(fromOffsets: from, toOffset: max(to, 1))   // 지금 곡(맨 앞) 위로는 옮길 수 없다
-                                app.editQueue(ids)
-                            }
                         } header: {
                             Text("재생 대기열 (\(managedRows.count)곡)")
                         } footer: {
-                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. 오른쪽 위 '편집'으로 순서를 바꾸거나, 왼쪽으로 밀어 지울 수 있습니다(바꿀 때 소리가 잠깐 끊길 수 있습니다). Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
+                            Text("이 앱에서 시작한 재생과 '다음에 재생'으로 추가한 곡을 보여줍니다. 오른쪽 ≡ 를 끌어 순서를 바꾸고, 왼쪽으로 밀어 지울 수 있습니다. Music 앱에서 직접 바꾼 대기열은 반영되지 않습니다.")
                         }
                     }
                     .listStyle(.plain)
@@ -115,9 +141,6 @@ struct QueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
-                if managedRows.count > 1 {
-                    ToolbarItem(placement: .topBarLeading) { EditButton() }
-                }
             }
             .onAppear { app.sendCommand(.requestQueue) }
         }

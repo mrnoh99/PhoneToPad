@@ -945,9 +945,10 @@ final class MusicLibraryProvider {
         return true
     }
 
-    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐를 새로 짠다.
-    /// 시스템 플레이어에는 항목 삭제·이동 API 가 없어, 지금 곡부터 새 순서로 큐를 다시 만들고 재생 위치를 복원한다
-    /// (이 순간 소리가 잠깐 끊길 수 있다). 메인 스레드에서 호출.
+    /// 리모컨에서 대기열을 편집(순서 변경·삭제)했을 때: 관리 큐를 고치고 시스템 재생 큐의 '지금 곡 뒤'만 새로 짠다.
+    /// 지금 곡은 건드리지 않아 재생이 끊기지 않는다(변경 가능한 큐 트랜잭션으로 뒤 항목을 지우고 새 순서로 다시 넣는다).
+    /// 트랜잭션이 실패하면 지금 곡부터 큐를 다시 만들고 재생 위치를 복원하는 방식으로 대신한다(이때는 소리가 잠깐 끊길 수 있다).
+    /// 메인 스레드에서 호출.
     func setQueueOrder(_ ids: [String]) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized, let cur = player.nowPlayingItem else { return false }
         let store = cur.playbackStoreID
@@ -956,8 +957,28 @@ final class MusicLibraryProvider {
         guard let newQueue = QueueLogic.applying(order: ids, to: managedQueue, cur: current),
               let start = QueueLogic.index(of: current, in: newQueue) else { return false }
         let upcoming = Array(newQueue[start...])
+        let after = Array(upcoming.dropFirst())
+        let descriptors = makeDescriptors(after)
+        let currentIndex = player.indexOfNowPlayingItem
+        managedQueue = newQueue
 
-        // 같은 종류(보관함 곡 / 스트리밍 곡)가 이어지는 구간마다 디스크립터를 하나씩 만든다
+        player.perform(queueTransaction: { mutable in
+            let items = mutable.items
+            if currentIndex >= 0, currentIndex + 1 < items.count {
+                for item in items[(currentIndex + 1)...] { mutable.remove(item) }
+            }
+            // 지금 곡 바로 뒤에 넣으므로 뒤쪽 구간부터 넣어야 최종 순서가 맞는다
+            for d in descriptors.reversed() { mutable.insert(d, after: cur) }
+        }, completionHandler: { [weak self] _, error in
+            guard let error else { return }
+            AppLog.shared.add("대기열", "큐 편집 실패 — 큐를 다시 만듭니다: \(error)")
+            DispatchQueue.main.async { self?.rebuildQueue(current: cur, upcoming: upcoming) }
+        })
+        return true
+    }
+
+    /// 대기열 항목들을 같은 종류(보관함 곡 / 스트리밍 곡)가 이어지는 구간별 디스크립터로 만든다.
+    private func makeDescriptors(_ entries: [QueueEntry]) -> [MPMusicPlayerQueueDescriptor] {
         var descriptors: [MPMusicPlayerQueueDescriptor] = []
         var libItems: [MPMediaItem] = []
         var storeIDs: [String] = []
@@ -971,16 +992,11 @@ final class MusicLibraryProvider {
                 storeIDs = []
             }
         }
-        for e in upcoming {
+        for e in entries {
             if e.id.hasPrefix(Self.storePrefix) {
                 if !libItems.isEmpty { flush() }
                 storeIDs.append(String(e.id.dropFirst(Self.storePrefix.count)))
             } else if let pid = UInt64(e.id) {
-                if e.id == String(cur.persistentID) {
-                    if !storeIDs.isEmpty { flush() }
-                    libItems.append(cur)
-                    continue
-                }
                 let q = MPMediaQuery.songs()
                 q.addFilterPredicate(MPMediaPropertyPredicate(value: pid, forProperty: MPMediaItemPropertyPersistentID))
                 guard let item = q.items?.first else { continue }
@@ -989,12 +1005,18 @@ final class MusicLibraryProvider {
             }
         }
         flush()
-        guard let first = descriptors.first else { return false }
+        return descriptors
+    }
 
+    /// 대기열 편집의 대체 수단: 지금 곡부터 큐를 다시 만들고 재생 위치를 복원한다.
+    private func rebuildQueue(current cur: MPMediaItem, upcoming: [QueueEntry]) {
+        var descriptors: [MPMusicPlayerQueueDescriptor] = [
+            MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [cur]))
+        ]
+        descriptors.append(contentsOf: makeDescriptors(Array(upcoming.dropFirst())))
         let position = player.currentPlaybackTime
         let wasPlaying = player.playbackState == .playing
-        managedQueue = newQueue
-        player.setQueue(with: first)
+        player.setQueue(with: descriptors[0])
         for d in descriptors.dropFirst() { player.append(d) }
         player.prepareToPlay { [weak self] _ in
             DispatchQueue.main.async {
@@ -1003,7 +1025,6 @@ final class MusicLibraryProvider {
                 if wasPlaying { self.player.play() }
             }
         }
-        return true
     }
 
     /// 관리 큐에 반영: 다음에 재생 = 현재 곡 바로 뒤, 맨 뒤 = 끝.
