@@ -224,8 +224,31 @@ struct AppleMusicHomeView: View {
     }
 
     /// 인기 차트 (앨범/플레이리스트/노래)
+    /// 재즈·클래식 인기 앨범 — '새로운 음악' 맨 앞에 보여 준다. 장르 이름은 저장소 언어를 따르므로(재즈/Jazz, 클래식/Classical) 둘 다 찾는다.
+    /// 장르를 못 찾거나 조회가 실패하면 그 줄만 건너뛴다.
+    private func loadGenreCharts() async -> [HomeSection] {
+        guard let genres = try? await MusicCatalogResourceRequest<Genre>().response().items else { return [] }
+        let wanted: [(keys: [String], title: String)] = [
+            (["재즈", "jazz"], "재즈 인기 앨범"),
+            (["클래식", "classical"], "클래식 인기 앨범"),
+        ]
+        var out: [HomeSection] = []
+        for w in wanted {
+            let match = genres.first { w.keys.contains($0.name.lowercased()) }
+                ?? genres.first { g in w.keys.contains { g.name.lowercased().contains($0) } }
+            guard let genre = match else { continue }
+            var req = MusicCatalogChartsRequest(genre: genre, kinds: [.mostPlayed], types: [Album.self])
+            req.limit = 16
+            if let resp = try? await req.response(), let chart = resp.albumCharts.first, !chart.items.isEmpty {
+                out.append(HomeSection(title: w.title, rows: chart.items.map(albumRow)))
+            }
+        }
+        return out
+    }
+
     private func loadCharts() async throws -> [HomeSection] {
-        // 가장 많이 재생 + 오늘의 전 세계 톱 + 내 지역(도시) 톱 — 종류가 다양해 홈과 달라지고 매일 바뀐다
+        // 재즈·클래식 인기 앨범을 맨 앞에, 그 뒤에 가장 많이 재생 + 오늘의 전 세계 톱 + 내 지역(도시) 톱 — 종류가 다양해 홈과 달라지고 매일 바뀐다
+        let genreSections = await loadGenreCharts()
         var req = MusicCatalogChartsRequest(kinds: [.mostPlayed, .dailyGlobalTop, .cityTop],
                                             types: [Album.self, Playlist.self, Song.self])
         req.limit = 16
@@ -240,7 +263,7 @@ struct AppleMusicHomeView: View {
         for chart in resp.songCharts {
             result.append(HomeSection(title: chart.title, rows: chart.items.map(songRow)))
         }
-        return result
+        return genreSections + result
     }
 
     private func scheduleSearch(_ query: String) {
