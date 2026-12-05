@@ -68,9 +68,9 @@ final class FavoriteLogicTests: XCTestCase {
 
     func testPrunedOverrides() {
         let now = Date()
-        let times = ["a": now, "b": now.addingTimeInterval(-700), "c": now, "d": now]
-        // a: 서버도 추가됨(동기화) → 지운다. b: 아직 다르지만 700초 지남 → 지운다.
-        // c: 아직 다르고 최근 → 유지. d: 서버에서도 해제 상태 → 지운다.
+        let times = ["a": now, "b": now.addingTimeInterval(-4000), "c": now, "d": now]
+        // a: 서버도 추가됨(동기화) → 지운다. b: 아직 다르지만 4000초 지남 → 지운다.
+        // c: 아직 다르고 최근 → 유지(기본 1시간). d: 서버에서도 해제 상태 → 지운다.
         let kept = FavoriteLogic.prunedOverrides(["a": true, "b": true, "c": true, "d": false],
                                                  times: times, serverSet: ["a"], now: now)
         XCTAssertEqual(kept, ["c": true])

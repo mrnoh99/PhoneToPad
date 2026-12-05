@@ -23,7 +23,9 @@ final class MusicLibraryProvider {
     private let heavyQueue = DispatchQueue(label: "com.mrnoh99.phonetopad.library.heavy", qos: .utility,
                                            attributes: .concurrent)
     /// 전체 목록 결과 캐시: 보관함이 바뀌지 않았으면(마지막 수정 시각이 같으면) 다시 계산하지 않는다.
-    private var listCache: [LibraryRequest: (stamp: Date, message: LibraryListMessage)] = [:]
+    private var listCache: [LibraryRequest: (stamp: Date, at: Date, message: LibraryListMessage)] = [:]
+    /// 뒤에서 새로 계산하는 중인 요청(같은 요청을 중복해서 계산하지 않도록)
+    private var refreshing: Set<LibraryRequest> = []
     private let listCacheLock = NSLock()
 
     private func cachedList(_ request: LibraryRequest, stamp: Date) -> LibraryListMessage? {
@@ -35,7 +37,24 @@ final class MusicLibraryProvider {
     private func storeList(_ request: LibraryRequest, stamp: Date, _ message: LibraryListMessage) {
         listCacheLock.lock(); defer { listCacheLock.unlock() }
         if listCache.count > 16 { listCache.removeAll() }
-        listCache[request] = (stamp, message)
+        listCache[request] = (stamp, Date(), message)
+    }
+
+    /// 보관함이 바뀌어 낡았더라도 maxAge 초 안에 만든 결과면 돌려준다.
+    private func staleList(_ request: LibraryRequest, maxAge: TimeInterval) -> LibraryListMessage? {
+        listCacheLock.lock(); defer { listCacheLock.unlock() }
+        guard let hit = listCache[request], Date().timeIntervalSince(hit.at) < maxAge else { return nil }
+        return hit.message
+    }
+
+    private func beginRefresh(_ request: LibraryRequest) -> Bool {
+        listCacheLock.lock(); defer { listCacheLock.unlock() }
+        return refreshing.insert(request).inserted
+    }
+
+    private func endRefresh(_ request: LibraryRequest) {
+        listCacheLock.lock(); defer { listCacheLock.unlock() }
+        refreshing.remove(request)
     }
     private var player: MPMusicPlayerController { .systemMusicPlayer }
 
@@ -124,6 +143,21 @@ final class MusicLibraryProvider {
         if cacheable, let hit = cachedList(request, stamp: stamp) {
             AppLog.shared.add("목록", "\(request.category.rawValue) 캐시 사용")
             finish(hit)
+            return
+        }
+        // '최근 추가'(곡 전체를 훑느라 13초)는 보관함이 조금 바뀌었다고(즐겨찾기만 눌러도 수정 시각이 바뀐다) 매번 기다리지 않는다:
+        // 30분 안의 이전 결과를 바로 돌려주고, 뒤에서 새로 계산해 다음 요청에 반영한다.
+        if cacheable, request.sort == .recent, let stale = staleList(request, maxAge: 1800) {
+            AppLog.shared.add("목록", "\(request.category.rawValue) 이전 결과 사용 — 뒤에서 갱신")
+            finish(stale)
+            if beginRefresh(request) {
+                heavyQueue.async { [weak self] in
+                    guard let self else { return }
+                    let result = self.buildList(request)
+                    if result.error == nil { self.storeList(request, stamp: stamp, result) }
+                    self.endRefresh(request)
+                }
+            }
             return
         }
         heavyQueue.async { [weak self] in

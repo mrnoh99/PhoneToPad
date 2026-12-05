@@ -30,7 +30,7 @@ enum FavoriteLogic {
     /// 새로 받은 서버 집합이 덮어쓰기와 이미 같아졌거나(동기화됨) 너무 오래됐으면 덮어쓰기를 지운다.
     /// 즐겨찾기를 바꾼 직후에는 '좋아하는 음악' 목록이 동기화되기 전이라 덮어쓰기가 필요하다.
     static func prunedOverrides(_ overrides: [String: Bool], times: [String: Date],
-                                serverSet: Set<String>, now: Date, ttl: TimeInterval = 600) -> [String: Bool] {
+                                serverSet: Set<String>, now: Date, ttl: TimeInterval = 3600) -> [String: Bool] {
         overrides.filter { id, value in
             if serverSet.contains(id) == value { return false }               // 서버도 같은 값 → 불필요
             if let t = times[id], now.timeIntervalSince(t) > ttl { return false }   // 너무 오래됨 → 서버를 따른다

@@ -64,11 +64,13 @@ extension AppModel {
 
     /// 받은 목록을 반영하고, 이미 동기화됐거나 오래된 덮어쓰기는 정리한다.
     func applyFavoriteSet(_ set: Set<String>, items: Set<String> = [], name: String?) {
+        // 이전에 받은 목록과 달라졌는지 로그로 남겨, 추가/해제가 '좋아하는 음악'에 반영됐는지 알 수 있게 한다
+        let delta = favoriteSetLoaded ? " (+\(set.subtracting(favoriteSet).count) −\(favoriteSet.subtracting(set).count))" : ""
         favoriteSetLoaded = name != nil
         favoriteSet = set
         favoriteItemSet = items
         favorites = FavoriteLogic.prunedOverrides(favorites, times: favoriteOverrideTimes, serverSet: set, now: Date())
-        AppLog.shared.add("즐겨찾기", name.map { "'\($0)' \(set.count)곡 받음" } ?? "'좋아하는 음악' 목록을 찾지 못함")
+        AppLog.shared.add("즐겨찾기", name.map { "'\($0)' \(set.count)곡 받음\(delta)" } ?? "'좋아하는 음악' 목록을 찾지 못함")
     }
 
     /// 호출하던 곳과의 호환: 곡 하나의 상태 대신 목록 전체를 받아 온다.
@@ -106,6 +108,7 @@ extension AppModel {
     }
 
     private func sendFavorite(storeID: String, loved: Bool, title: String?) {
+        AppLog.shared.add("즐겨찾기", "요청: \(loved ? "추가" : "해제") — \(title ?? storeID)")
         if role == .player {   // 아이패드 자신의 화면: 이 기기의 Apple Music 계정으로 직접 처리
             performSetFavorite(FavoriteRequest(storeID: storeID, loved: loved, title: title), wanted: loved, notifyRemote: false)
             return
@@ -273,6 +276,7 @@ extension AppModel {
         case .enqueueNext:   showToast("다음에 재생: \(name)"); Haptics.success()
         case .enqueueLater:  showToast("맨 뒤에 추가: \(name)"); Haptics.success()
         case .setFavorite:
+            AppLog.shared.add("즐겨찾기", "아이패드 확인: \(name)")
             showToast("⭐ " + name)
             Haptics.success()
             // '좋아하는 음악' 목록이 동기화되는 데 시간이 걸릴 수 있어 몇 초 간격으로 다시 확인한다
