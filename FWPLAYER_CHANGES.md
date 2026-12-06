@@ -1,5 +1,7 @@
 # FWPlayer 쪽 변경 요청 (PhoneToPad 연동용)
 
+> 상태: 구현 완료(FWPlayer PR #61 머지). 내용은 HANDOFF.md 14번 참고.
+
 대상 저장소: `mrnoh99/FWPlayer`. PhoneToPad 세션에는 이 저장소 push 권한이 없어 문서로 넘긴다.
 
 ## 1. 대기 중에도 background 에서 연결을 받을 것 (우선순위 높음)

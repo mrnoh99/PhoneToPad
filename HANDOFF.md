@@ -213,5 +213,17 @@ grep -n CURRENT_PROJECT_VERSION project.yml  # 현재 빌드 번호
 - 켜진 상태에서는 백그라운드 진입 시 FWPlayer 연결을 끊지 않음(ContentView).
 - 미검증: 기기에서 잠금/다른 앱 전환 후 연결 유지 여부. 무음 세션이 Music 재생·SACD 레이트에 영향을 주는지 확인 필요.
 
-## 14. FWPlayer 쪽 요청
-- FWPlayer 가 background 면 PhoneToPad 가 찾지 못함(앞으로 오면 즉시 연결). FWPlayer 쪽 수정 요청은 `FWPLAYER_CHANGES.md` 참고. 그 전까지는 화면 분할 운용.
+## 14. FWPlayer 백그라운드 연결 (FWPlayer PR #61, build 73, 머지됨)
+- 증상: FWPlayer 가 background 면 PhoneToPad 가 찾지 못함(앞으로 오면 즉시 연결).
+- 조사: FWPlayer 에는 이미 "Stay on in background"(기본 켜짐) + 무음 재생(`BackgroundAudioKeepAlive`)이 있었다. 빈틈: 무음 재생이 `.playback`(비혼합)이라 아이패드에서 Apple Music 을 틀면 끊기고, 끊긴 뒤 재시작 코드가 없어 앱이 멈춰 Bonjour 광고가 사라짐(추정, 기기 미검증).
+- 수정: 대기 중 무음 재생을 `mixWithOthers` 로 / 인터럽션 종료 시 재시작 / `active` 플래그 대신 플레이어 상태로 판단 / 실제 재생 시작 시 비혼합 카테고리로 복원(DAC 경로 불변). `AudioPlayer.swift`, `AudioPlayer+System.swift`.
+- CI 5개 통과(빌드 3, 단위 테스트, FWPlayerRemote 프로토콜 일치) 후 squash 머지. FWPlayerRemote 영향 없음(프로토콜·네트워크 불변).
+- 위험/미검증: 대기 중 무음 재생이 44.1 kHz 라 Apple Music DAC 재생 시 레이트에 영향 가능. 기기에서 (1) 대기 중 FWPlayer 가 Apple Music 재생 뒤에도 찾아지는지 (2) 고해상도 곡의 SACD 표시 레이트가 곡 값인지 확인 필요.
+- 이 저장소 작업 방식: CI 는 `main` push/PR 에서만 실행 → 브랜치 push 후 PR 로 CI 확인 뒤 머지. `FWPLAYER_CHANGES.md` 는 요청 원문(구현 완료).
+
+## 15. 이번 구간 요약 (build 103~105)
+- 103: Apple Music 재생 중 샘플레이트 숫자 숨김(비활성 세션 값이 96 으로 남던 문제) — 기기 확인됨.
+- 104: PhoneToPad 백그라운드 유지(무음 오디오, 리모컨 기본 켜짐/플레이어 기본 꺼짐, 연결 진단의 토글). 기기 미검증.
+- 105: 앱이 앞으로 돌아올 때 찾은 FWPlayer 가 없으면 Bonjour 찾기 재시작.
+- 운용: iPad 화면 분할이 가장 안정적(사용자 확인).
+- 남은 일: build 104/105 와 FWPlayer build 73 기기 검증, 95~102 기능 기기 검증, 파일 큐의 "탭하면 큐 유지"/기록/재생목록 저장/검색 미구현.
