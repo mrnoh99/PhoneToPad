@@ -262,6 +262,7 @@ final class AppModel: ObservableObject {
             guard !multipeer.isActive else { return }
             multipeer.start(role: .player, code: pairingCode)
             music.requestAuthAndStart()
+            startFilesMonitor()
         case .remote:
             fw.start()   // 이미 찾는 중이면 아무것도 하지 않는다
             guard !multipeer.isActive else { return }
@@ -304,6 +305,7 @@ final class AppModel: ObservableObject {
         multipeer.wakeUp()
         switch role {
         case .player:
+            fw.appDidBecomeActive()
             if multipeer.isConnected {
                 music.invalidateAndRefresh()
             }
@@ -510,6 +512,14 @@ final class AppModel: ObservableObject {
 
     /// FWPlayer 의 상태·앨범아트가 바뀌면 파일 재생 중인 화면을 갱신한다(@Published 는 값이 바뀌기 직전에 알리므로 한 박자 뒤에 읽는다)
     private func wireFilesBridge() {
+        // 아이패드(플레이어): 같은 기기의 FWPlayer 가 재생·로딩 중이면 무음 오디오를 쉰다
+        fw.$state
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.updateFilesBusy() } }
+            .store(in: &cancellables)
+        fw.$status
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.updateFilesBusy() } }
+            .store(in: &cancellables)
         fw.onPlayerError = { [weak self] message in
             DispatchQueue.main.async { self?.showToast("⚠️ FWPlayer 재생 오류: \(message)") }
         }
@@ -536,6 +546,7 @@ final class AppModel: ObservableObject {
         multipeer.start(role: .player, code: pairingCode)
         music.requestAuthAndStart()
         startPositionUpdates()
+        startFilesMonitor()
     }
 
     func startRemote() {
@@ -546,6 +557,7 @@ final class AppModel: ObservableObject {
 
     func resetRole() {
         fw.stop()
+        BackgroundKeepAlive.fileBusy = false
         activeEngine = .appleMusic
         multipeer.stop()
         stopPositionUpdates()

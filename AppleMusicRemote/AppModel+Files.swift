@@ -179,4 +179,28 @@ extension AppModel {
         showToast("새 플레이리스트: \(name)")
         Haptics.success()
     }
+
+    // MARK: - 아이패드(플레이어): 같은 기기의 FWPlayer 지켜보기
+
+    /// FWPlayer 의 고정 PIN(FWPlayer RemoteControlServer.fixedPIN 과 같다). 같은 기기에서 지켜볼 때만 자동 인증에 쓴다.
+    private static let fwFixedPIN = "4822"
+
+    /// 아이패드에서 PhoneToPad 가 같은 기기의 FWPlayer 에 붙어 재생·로딩 상태만 지켜본다.
+    /// FWPlayer 를 직접 눌러도 무음 오디오(백그라운드 유지)가 출력 샘플레이트를 붙잡지 않게 하려는 것이다.
+    func startFilesMonitor() {
+        guard role == .player else { return }
+        fw.monitorPlayerName = UIDevice.current.name
+        fw.autoPIN = Self.fwFixedPIN
+        fw.start()
+    }
+
+    /// 같은 기기의 FWPlayer 가 곡을 불러오거나 재생하는 중이면 무음 오디오를 쉬고, 멈추면 다시 켠다.
+    func updateFilesBusy() {
+        guard role == .player else { return }
+        let busy = fw.isConnected && (fw.state.map { $0.isPlaying || $0.isLoading } ?? false)
+        guard BackgroundKeepAlive.fileBusy != busy else { return }
+        BackgroundKeepAlive.fileBusy = busy
+        BackgroundKeepAlive.shared.apply(enabled: BackgroundKeepAlive.isEnabled(isRemote: false))
+        AppLog.shared.add("백그라운드", busy ? "같은 기기의 FWPlayer 재생 감지 — 무음 오디오 유지를 잠시 끔" : "FWPlayer 재생 끝 — 무음 오디오 유지를 다시 켬")
+    }
 }

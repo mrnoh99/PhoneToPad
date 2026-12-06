@@ -10,9 +10,6 @@ enum AppInfo {
 
 struct ContentView: View {
     @EnvironmentObject var app: AppModel
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var backgroundedAt: Date?
-
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()   // 미니멀 블랙 베이스
@@ -20,19 +17,6 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)        // 항상 다크 모드
         .tint(app.themeAccent)              // Classical 이면 마룬, 아니면 앨범아트 포인트 컬러
-        // 앱이 다시 활성화되면(백그라운드/잠금 복귀) 끊긴 연결을 재시도한다.
-        .onChange(of: scenePhase) { _, phase in
-            let keep = BackgroundKeepAlive.isEnabled(isRemote: app.role == .remote) && app.role != .unset
-            if phase == .background { backgroundedAt = Date() }
-            if phase == .active {
-                let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
-                backgroundedAt = nil
-                BackgroundKeepAlive.shared.apply(enabled: keep)
-                app.onBecomeActive(awayFor: away)
-            }
-            // 백그라운드 유지가 켜져 있으면 FWPlayer 연결을 끊지 않는다
-            if phase == .background, app.role == .remote, !keep { app.fw.appDidEnterBackground() }
-        }
         .onChange(of: app.role) { _, role in
             BackgroundKeepAlive.shared.apply(enabled: role != .unset && BackgroundKeepAlive.isEnabled(isRemote: role == .remote))
         }
