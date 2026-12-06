@@ -47,6 +47,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var needsPINEntry = false
     @Published private(set) var authError: String?
     @Published private(set) var state: FWPlaybackState?
+    /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
+    var onPlayerError: ((String) -> Void)?
     @Published private(set) var library: FWRemoteLibrary?
     @Published private(set) var listings: [String: FWRemoteListing] = [:]
     /// 곡별 앨범아트(JPEG). 플레이어가 상태와 따로 보내 준다.
@@ -355,6 +357,17 @@ final class FWPlayerClient: ObservableObject {
         }
     }
 
+    /// FWPlayer 가 재생 오류를 알려 오면 로그와 토스트로 보여 준다. 재생·불러오는 중 전환도 로그에 남겨 "재생이 안 된다" 때 단서가 되게 한다.
+    private func logPlayerChanges(old: FWPlaybackState?, new: FWPlaybackState) {
+        if new.errorMessage != old?.errorMessage, let message = new.errorMessage, !message.isEmpty {
+            AppLog.shared.add("FWPlayer", "재생 오류 — \(message)")
+            onPlayerError?(message)
+        }
+        if old == nil || new.isPlaying != old?.isPlaying || new.isLoading != old?.isLoading {
+            AppLog.shared.add("FWPlayer", "상태 — \(new.isLoading ? "불러오는 중" : (new.isPlaying ? "재생 중" : "멈춤"))")
+        }
+    }
+
     func reconnect() {
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -472,6 +485,7 @@ final class FWPlayerClient: ObservableObject {
             }
         case .state(let s):
             guard status == .connected || status == .authenticating else { return }
+            logPlayerChanges(old: state, new: s)
             state = s
         case .library(let lib):
             guard status == .connected else { return }

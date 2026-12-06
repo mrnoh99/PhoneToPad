@@ -504,6 +504,9 @@ final class AppModel: ObservableObject {
 
     /// FWPlayer 의 상태·앨범아트가 바뀌면 파일 재생 중인 화면을 갱신한다(@Published 는 값이 바뀌기 직전에 알리므로 한 박자 뒤에 읽는다)
     private func wireFilesBridge() {
+        fw.onPlayerError = { [weak self] message in
+            DispatchQueue.main.async { self?.showToast("⚠️ FWPlayer 재생 오류: \(message)") }
+        }
         fw.$state
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
             .store(in: &cancellables)
