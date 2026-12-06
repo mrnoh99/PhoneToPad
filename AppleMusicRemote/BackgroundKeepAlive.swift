@@ -23,8 +23,12 @@ final class BackgroundKeepAlive {
         UserDefaults.standard.set(on, forKey: key)
     }
 
+    /// 리모컨이 외장하드(FWPlayer) 재생을 시작하면 true. 무음 오디오 세션이 켜져 있으면 아이패드 출력 샘플레이트가 44.1 kHz 에
+    /// 묶여 FWPlayer 가 하이레조(96/192 kHz)를 못 내므로, 그동안은 사용자가 켜 두었어도 쉰다. 앱을 다시 켜면 false 로 돌아온다(메모리에만 둠).
+    static var suspended = false
+
     func apply(enabled: Bool) {
-        enabled ? start() : stop()
+        (enabled && !Self.suspended) ? start() : stop()
     }
 
     private func start() {

@@ -58,7 +58,9 @@ final class AppModel: ObservableObject {
     /// 리모컨 측에서 표시할, 플레이어가 보내온 현재 곡 정보
     @Published var nowPlaying: NowPlayingMessage?
     /// 지금 재생을 맡은 엔진. 재생 화면·미니 플레이어는 이쪽의 정보를 보여 주고 버튼도 이쪽으로 간다.
-    @Published var activeEngine: PlaybackEngine = .appleMusic
+    @Published var activeEngine: PlaybackEngine = .appleMusic {
+        didSet { if oldValue != activeEngine { sendKeepAliveSuspension() } }
+    }
     /// 아이패드의 FWPlayer(외장하드 파일 재생)와의 연결
     let fw = FWPlayerClient()
     /// 사용자가 엔진을 직접 바꾼 직후에는 옛 상태가 늦게 도착해 되돌리지 않도록 잠시 자동 전환을 막는다
@@ -487,6 +489,10 @@ final class AppModel: ObservableObject {
         multipeer.$isConnected
             .removeDuplicates()
             .sink { [weak self] connected in
+                // 리모컨: 연결되면 지금 엔진에 맞는 무음 오디오 상태를 플레이어에 알린다(끊긴 사이 엔진이 바뀌었을 수 있어서)
+                if connected, let self, self.role == .remote {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.sendKeepAliveSuspension() }
+                }
                 guard let self, self.role == .player else { return }
                 if connected {
                     // 세션 핸드셰이크 직후 대용량 전송이 연결을 깨뜨리지 않도록 잠시 대기
@@ -821,6 +827,12 @@ final class AppModel: ObservableObject {
                 self?.multipeer.send(Packet(ack: AckMessage(command: .saveQueue, ok: saved > 0, message: message,
                                                             title: "\(PlaylistNaming.sanitized(r.name, fallback: "대기열")) (\(saved)곡)")))
             }
+        case .suspendKeepAlive:
+            let on = cmd.suspend ?? false
+            guard BackgroundKeepAlive.suspended != on else { return }
+            BackgroundKeepAlive.suspended = on
+            BackgroundKeepAlive.shared.apply(enabled: BackgroundKeepAlive.isEnabled(isRemote: false))
+            AppLog.shared.add("백그라운드", on ? "외장하드 재생 중 — 무음 오디오 유지를 잠시 끔(DAC 샘플레이트 보호)" : "Apple Music 으로 돌아옴 — 무음 오디오 유지를 다시 켬")
         case .setQueueOrder:
             guard let ids = cmd.queueIDs else { return }
             let ok = library.setQueueOrder(ids)

@@ -47,6 +47,16 @@ final class MessagesTests: XCTestCase {
         XCTAssertEqual(RemoteCommand.setQueueOrder.rawValue, "setQueueOrder")
         XCTAssertEqual(RemoteCommand.clearQueue.rawValue, "clearQueue")
         XCTAssertEqual(RemoteCommand.saveQueue.rawValue, "saveQueue")
+        XCTAssertEqual(RemoteCommand.suspendKeepAlive.rawValue, "suspendKeepAlive")
+    }
+
+    /// 외장하드 재생 중 무음 오디오를 끄라는 명령이 값과 함께 오간다(선택 필드라 옛 빌드와도 호환).
+    func testSuspendKeepAliveRoundTrip() throws {
+        let on = try roundTrip(CommandMessage(command: .suspendKeepAlive, suspend: true))
+        XCTAssertEqual(on.command, .suspendKeepAlive)
+        XCTAssertEqual(on.suspend, true)
+        let none = try roundTrip(CommandMessage(command: .play))
+        XCTAssertNil(none.suspend)
     }
 
     func testPlayRequestKeepsOrderedIDs() throws {

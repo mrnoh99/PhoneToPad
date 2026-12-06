@@ -79,13 +79,24 @@ extension AppModel {
 
     /// 외장하드 재생을 시작하기 전: Apple Music 이 재생 중이면 멈추고 화면을 파일로 바꾼다.
     /// 두 앱은 같은 USB DAC 로 동시에 소리를 낼 수 없다.
-    func prepareFilesEngine() {
+    /// 엔진이 Apple Music 에서 파일로 막 바뀌었으면 true — 아이패드 PhoneToPad 가 무음 오디오를 끌 시간을 주려고 호출한 쪽이 잠시 기다린다.
+    @discardableResult
+    func prepareFilesEngine() -> Bool {
+        let switched = activeEngine != .files
         engineGuardUntil = Date().addingTimeInterval(3)
         if activeEngine == .appleMusic, nowPlaying?.isPlaying == true, multipeer.isConnected {
             multipeer.send(Packet(command: CommandMessage(command: .pause)))
             AppLog.shared.add("엔진", "Apple Music 일시정지 후 외장하드 재생")
         }
         activeEngine = .files
+        return switched
+    }
+
+    /// 리모컨: 지금 엔진에 맞게 아이패드 PhoneToPad 의 무음 오디오(백그라운드 유지)를 끄거나 켠다.
+    /// 외장하드(FWPlayer) 재생 중에는 끈다 — 켜 두면 아이패드 출력이 44.1 kHz 에 묶여 하이레조를 못 낸다.
+    func sendKeepAliveSuspension() {
+        guard role == .remote, multipeer.isConnected else { return }
+        multipeer.send(Packet(command: CommandMessage(command: .suspendKeepAlive, suspend: activeEngine == .files)))
     }
 
     /// Apple Music 재생을 시작하기 전: 파일 재생 중이면 FWPlayer 를 멈추고 화면을 Apple Music 으로 되돌린다.
@@ -109,8 +120,13 @@ extension AppModel {
             return
         }
         Haptics.light()
-        prepareFilesEngine()
-        fw.setQueue(tracks, startAt: min(max(0, startAt), tracks.count - 1), playlistID: playlistID)
+        let wait = prepareFilesEngine() ? 0.7 : 0   // 엔진이 막 바뀌었으면 아이패드가 무음 오디오를 끌 때까지 잠깐 기다린다
+        let start = min(max(0, startAt), tracks.count - 1)
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fw.setQueue(tracks, startAt: start, playlistID: playlistID) }
+        } else {
+            fw.setQueue(tracks, startAt: start, playlistID: playlistID)
+        }
         withAnimation { showNowPlaying = true }   // 곡을 고르면 Now Playing 을 연다(다른 목록과 같은 동작)
     }
 
@@ -120,8 +136,12 @@ extension AppModel {
             return
         }
         Haptics.light()
-        prepareFilesEngine()
-        fw.playFolder(sourceID: sourceID, path: path)
+        let wait = prepareFilesEngine() ? 0.7 : 0
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fw.playFolder(sourceID: sourceID, path: path) }
+        } else {
+            fw.playFolder(sourceID: sourceID, path: path)
+        }
         withAnimation { showNowPlaying = true }
     }
 
