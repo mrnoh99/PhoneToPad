@@ -135,4 +135,28 @@ extension AppModel {
         showToast((next ? "다음에 재생: " : "대기열에 추가: ") + label)
         Haptics.success()
     }
+
+    /// 파일 곡을 FWPlayer 플레이리스트에 추가
+    func addFilesToPlaylist(_ playlist: FWRemotePlaylist, tracks: [FWRemoteQueueTrack]) {
+        guard fw.isConnected else {
+            showToast("⚠️ 아이패드의 FWPlayer와 연결되어 있지 않습니다")
+            return
+        }
+        fw.addToPlaylist(playlist.id, tracks: tracks)
+        showToast("플레이리스트에 추가: \(playlist.name)")
+        Haptics.success()
+    }
+
+    /// 새 FWPlayer 플레이리스트를 만들어 곡을 넣는다
+    func createFilesPlaylist(name: String, tracks: [FWRemoteQueueTrack]) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        guard fw.isConnected else {
+            showToast("⚠️ 아이패드의 FWPlayer와 연결되어 있지 않습니다")
+            return
+        }
+        fw.createPlaylist(name: name, tracks: tracks)
+        showToast("새 플레이리스트: \(name)")
+        Haptics.success()
+    }
 }

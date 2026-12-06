@@ -536,6 +536,20 @@ final class FWPlayerClient: ObservableObject {
     func clearQueue() { send(.clearQueue) }
     func playIndex(_ index: Int) { send(.playIndex(index: index)) }
 
+    // MARK: - FWPlayer 플레이리스트
+
+    /// 곡을 FWPlayer 의 플레이리스트에 추가한다. 목록을 다시 받아 화면을 맞춘다.
+    func addToPlaylist(_ playlistID: String, tracks: [FWRemoteQueueTrack]) {
+        send(.addToPlaylist(playlistID: playlistID, tracks: tracks))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
+
+    /// 새 플레이리스트를 만들고 곡을 넣는다.
+    func createPlaylist(name: String, tracks: [FWRemoteQueueTrack]) {
+        send(.createPlaylist(name: name, tracks: tracks))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
+
     // MARK: - 즐겨찾기(FWPlayer 의 Favorites 플레이리스트)
 
     /// 곡이 FWPlayer 의 즐겨찾기(Favorites 플레이리스트)에 있는지. 방금 바꾼 값이 있으면 그것을 따른다.

@@ -262,6 +262,9 @@ private struct FileSongRow<MenuItems: View>: View {
     let onTap: () -> Void
     @ViewBuilder let menu: () -> MenuItems
 
+    @State private var showNewPlaylist = false
+    @State private var newPlaylistName = ""
+
     var body: some View {
         HStack(spacing: 0) {
             FileStar(fw: fw, track: track)
@@ -277,6 +280,10 @@ private struct FileSongRow<MenuItems: View>: View {
             .buttonStyle(.plain)
             Menu {
                 menu()
+                if let track {
+                    Divider()
+                    addToPlaylistMenu(track)
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.body)
@@ -287,6 +294,36 @@ private struct FileSongRow<MenuItems: View>: View {
             }
             .buttonStyle(.plain)
         }
+        .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
+            TextField("이름", text: $newPlaylistName)
+            Button("만들기") {
+                if let track { app.createFilesPlaylist(name: newPlaylistName, tracks: [track]) }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("FWPlayer 에 새 플레이리스트를 만들고 이 곡을 넣습니다.")
+        }
+    }
+
+    /// "플레이리스트에 추가 ▸" — FWPlayer 의 플레이리스트 목록(즐겨찾기 포함)과 "새 플레이리스트…"
+    @ViewBuilder
+    private func addToPlaylistMenu(_ track: FWRemoteQueueTrack) -> some View {
+        Menu {
+            Button {
+                newPlaylistName = ""
+                showNewPlaylist = true
+            } label: {
+                Label("새 플레이리스트…", systemImage: "plus")
+            }
+            let playlists = fw.library?.playlists ?? []
+            if !playlists.isEmpty { Divider() }
+            ForEach(playlists) { playlist in
+                Button(playlist.name) { app.addFilesToPlaylist(playlist, tracks: [track]) }
+            }
+        } label: {
+            Label("플레이리스트에 추가", systemImage: "music.note.list")
+        }
+        .disabled(!fw.isConnected)
     }
 }
 
