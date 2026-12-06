@@ -57,6 +57,11 @@ final class FWPlayerClient: ObservableObject {
     /// 방금 누른 즐겨찾기(소스+경로 → 켬/끔). FWPlayer 가 목록을 새로 보내 주면 그 값으로 대신한다.
     @Published private(set) var favoriteOverrides: [String: Bool] = [:]
 
+    /// 같은 기기의 FWPlayer 를 지켜보기만 할 때(아이패드 PhoneToPad): 이 이름의 플레이어에만 연결하고,
+    /// 저장된 PIN 이 없으면 `autoPIN`(FWPlayer 의 고정 PIN)으로 곧바로 인증한다. 리모컨 역할에서는 쓰지 않는다.
+    var monitorPlayerName: String?
+    var autoPIN: String?
+
     var isConnected: Bool { status == .connected }
     var isPlaying: Bool { state?.isPlaying ?? false }
 
@@ -218,6 +223,11 @@ final class FWPlayerClient: ObservableObject {
             return
         }
         // 연결할 플레이어: 마지막에 쓴 것, 없으면 하나뿐일 때 그것
+        if let mine = monitorPlayerName {
+            // 지켜보기 전용: 이 기기의 FWPlayer 만(다른 기기의 FWPlayer 에는 붙지 않는다)
+            if let choice = found.first(where: { $0.name == mine }) ?? found.first(where: { $0.name.hasPrefix(mine) }) { connect(to: choice) }
+            return
+        }
         let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
         let choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
         if let choice { connect(to: choice) }
@@ -459,6 +469,9 @@ final class FWPlayerClient: ObservableObject {
             if let id = playerName, let saved = FWPINStore.pin(for: id) {
                 needsPINEntry = false
                 authenticate(with: saved)
+            } else if let auto = autoPIN {
+                needsPINEntry = false
+                authenticate(with: auto)
             } else {
                 needsPINEntry = true
                 status = .awaitingPIN
