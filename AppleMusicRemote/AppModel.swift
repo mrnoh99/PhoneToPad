@@ -295,8 +295,10 @@ final class AppModel: ObservableObject {
     }
 
     /// 화면 켜짐·포그라운드 복귀 시 연결·곡정보를 복구한다.
-    func onBecomeActive() {
+    /// - Parameter awayFor: 백그라운드에 있던 시간(초). 몇 초 넘게 멈췄다 오면 LAN 연결을 새로 만든다.
+    func onBecomeActive(awayFor: TimeInterval = 0) {
         resumeNetworkingIfNeeded()
+        if awayFor > 3 { multipeer.refreshLANAfterBackground() }
         multipeer.wakeUp()
         switch role {
         case .player:

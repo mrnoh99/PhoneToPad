@@ -11,6 +11,7 @@ enum AppInfo {
 struct ContentView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @State private var backgroundedAt: Date?
 
     var body: some View {
         ZStack {
@@ -22,7 +23,13 @@ struct ContentView: View {
         // 앱이 다시 활성화되면(백그라운드/잠금 복귀) 끊긴 연결을 재시도한다.
         .onChange(of: scenePhase) { _, phase in
             let keep = BackgroundKeepAlive.isEnabled(isRemote: app.role == .remote) && app.role != .unset
-            if phase == .active { BackgroundKeepAlive.shared.apply(enabled: keep); app.onBecomeActive() }
+            if phase == .background { backgroundedAt = Date() }
+            if phase == .active {
+                let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
+                backgroundedAt = nil
+                BackgroundKeepAlive.shared.apply(enabled: keep)
+                app.onBecomeActive(awayFor: away)
+            }
             // 백그라운드 유지가 켜져 있으면 FWPlayer 연결을 끊지 않는다
             if phase == .background, app.role == .remote, !keep { app.fw.appDidEnterBackground() }
         }
