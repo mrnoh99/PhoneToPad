@@ -327,9 +327,10 @@ final class FWPlayerClient: ObservableObject {
     private func startConnectWatchdog() {
         connectWatchdogTask?.cancel()
         connectWatchdogTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // 취소되면(새 연결이 옛 감시를 걷어 낼 때) 깨어나자마자 끝낸다. 무시하면 곧바로 다시 연결하는 루프가 된다
+            do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
             await MainActor.run {
-                guard let self, self.status == .connecting, !self.isBackgrounded else { return }
+                guard let self, !Task.isCancelled, self.status == .connecting, !self.isBackgrounded else { return }
                 AppLog.shared.add("FWPlayer", "4초 안에 응답이 없어 다시 연결(아이패드에서 FWPlayer 가 앞에 있는지 확인)")
                 self.reconnect()
             }
@@ -341,7 +342,7 @@ final class FWPlayerClient: ObservableObject {
         staleMonitorTask?.cancel()
         staleMonitorTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
                 let stale: Bool = await MainActor.run {
                     guard let self, self.status == .connected, !self.isBackgrounded else { return false }
                     return Date().timeIntervalSince(self.lastMessageDate) > 5
@@ -366,7 +367,7 @@ final class FWPlayerClient: ObservableObject {
         let delay = reconnectDelay
         reconnectDelay = min(reconnectDelay * 2, 8)
         reconnectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             await MainActor.run {
                 guard let self, !Task.isCancelled else { return }
                 self.reconnectTask = nil
